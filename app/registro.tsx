@@ -1,20 +1,24 @@
-import { useRouter } from 'expo-router';
-import { AlertTriangle, Eye, EyeClosed, X } from 'lucide-react-native';
-import React, { useState } from 'react';
-import { Controller, useForm } from 'react-hook-form';
+import { useRouter } from "expo-router";
+import { createUserWithEmailAndPassword } from "firebase/auth";
+import { push, set } from "firebase/database";
+import { Eye, EyeClosed } from "lucide-react-native";
+import React, { useState } from "react";
+import { Controller, useForm } from "react-hook-form";
 import {
   Animated,
   Easing,
   Image,
-  Modal,
+  Modal, 
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View
-} from 'react-native';
-import { Almacenamiento } from '../utils/almacenamiento';
+} from "react-native";
+import { auth, refs } from "../firebase/db";
+import { Almacenamiento } from "../utils/almacenamiento";
+
 
 export default function PantallaRegistro() {
   const router = useRouter();
@@ -23,11 +27,12 @@ export default function PantallaRegistro() {
   const [mostrarConfirmarContraseña, setMostrarConfirmarContraseña] = useState(false);
   const [mostrarModalExito, setMostrarModalExito] = useState(false);
   const [mostrarModalError, setMostrarModalError] = useState(false);
-  const [mensajeError, setMensajeError] = useState('');
+  const [mensajeError, setMensajeError] = useState("");
   const [animacionDesvanecer] = useState(new Animated.Value(0));
   const [animacionDeslizar] = useState(new Animated.Value(50));
   const [escalaModal] = useState(new Animated.Value(0));
   const [progresoAncho] = useState(new Animated.Value(0));
+  const [cargando, setCargando] = useState(false); // Nuevo estado para bloquear botón
 
   React.useEffect(() => {
     Animated.parallel([
@@ -45,21 +50,11 @@ export default function PantallaRegistro() {
     ]).start();
   }, []);
 
-  const animarModal = () => {
-    escalaModal.setValue(0);
-    Animated.spring(escalaModal, {
-      toValue: 1,
-      tension: 50,
-      friction: 7,
-      useNativeDriver: true,
-    }).start();
-  };
-
   const mostrarAnimacionExito = () => {
     setMostrarModalExito(true);
     escalaModal.setValue(0);
     progresoAncho.setValue(0);
-    
+
     Animated.spring(escalaModal, {
       toValue: 1,
       tension: 50,
@@ -75,53 +70,88 @@ export default function PantallaRegistro() {
 
     setTimeout(() => {
       setMostrarModalExito(false);
-      router.push('/login');
+      router.push("/login");
     }, 2000);
   };
 
-  const manejarRegistro = (datos: any) => {
-    console.log('Datos de registro:', datos);
-    
+ const manejarRegistro = async (datos: any) => {
+    if (cargando) return; // Evitar doble envío
+    setCargando(true);    // Bloquear botón
+    setMensajeError("");  // Limpiar errores previos
+
     try {
+      const { email, password } = datos;
+
+      // Crear usuario en Firebase Auth
+      const credencial = await createUserWithEmailAndPassword(auth, email, password);
+      const uid = credencial.user.uid;
+
+      // Guardar datos adicionales en la Realtime Database
       const usuario = {
-        email: datos.email,
-        password: datos.password,
-        fechaRegistro: new Date()
+        uid,
+        email,
+        rol: "pasajero",
+        fechaRegistro: new Date().toISOString(),
+        nombre: datos.nombre || "",
+        apellido: datos.apellido || "",
       };
-      
-      Almacenamiento.guardarUsuario(usuario);
-      Almacenamiento.guardarUsuarioActual(usuario);
+
+      const nuevoRef = push(refs.usuarios);
+      await set(nuevoRef, usuario);
+
+      // Guardar localmente
+      await Almacenamiento.guardarUsuarioActual(usuario);
+
       mostrarAnimacionExito();
+
     } catch (error: any) {
-      setMensajeError(error.message);
+      console.error("Error al registrar:", error);
+
+      let mensaje = "Ocurrió un error al registrar el usuario.";
+      if (error.code === "auth/email-already-in-use") mensaje = "El correo ya está registrado.";
+      if (error.code === "auth/invalid-email") mensaje = "El correo ingresado no es válido.";
+      if (error.code === "auth/weak-password") mensaje = "La contraseña es demasiado débil.";
+
+      setMensajeError(mensaje);
       setMostrarModalError(true);
       animarModal();
+
+    } finally {
+      setCargando(false); // Rehabilitar botón
     }
   };
 
-  const cerrarModalError = () => {
-    setMostrarModalError(false);
+
+  const animarModal = () => {
+    escalaModal.setValue(0);
+    Animated.spring(escalaModal, {
+      toValue: 1,
+      tension: 50,
+      friction: 7,
+      useNativeDriver: true,
+    }).start();
   };
 
-  const contraseña = watch('password');
+  const cerrarModalError = () => setMostrarModalError(false);
+
+  const contraseña = watch("password");
 
   return (
     <ScrollView style={styles.contenedor} contentContainerStyle={styles.contenedorContenido}>
       <View style={styles.fondo} />
-      
-      <Animated.View 
+      <Animated.View
         style={[
           styles.contenido,
           {
             opacity: animacionDesvanecer,
-            transform: [{ translateY: animacionDeslizar }]
-          }
+            transform: [{ translateY: animacionDeslizar }],
+          },
         ]}
       >
         <View style={styles.encabezado}>
           <View style={styles.contenedorLogo}>
-            <Image 
-              source={require('../assets/images/logopucecar.png')}
+            <Image
+              source={require("../assets/images/logopucecar.png")}
               style={styles.logo}
               resizeMode="contain"
             />
@@ -131,16 +161,17 @@ export default function PantallaRegistro() {
 
         <View style={styles.tarjetaFormulario}>
           <Text style={styles.tituloFormulario}>Registro</Text>
-          
+
+          {/* Correo */}
           <Controller
             control={control}
             name="email"
             rules={{
-              required: 'El correo es requerido',
+              required: "El correo es requerido",
               pattern: {
                 value: /^[a-zA-Z]+@puce\.edu\.ec$/,
-                message: 'Solo correos @puce.edu.ec sin números'
-              }
+                message: "Solo correos @puce.edu.ec sin números",
+              },
             }}
             render={({ field: { onChange, value }, fieldState: { error } }) => (
               <View style={styles.contenedorInput}>
@@ -159,12 +190,13 @@ export default function PantallaRegistro() {
             )}
           />
 
+          {/* Contraseña */}
           <Controller
             control={control}
             name="password"
-            rules={{ 
-              required: 'La contraseña es requerida',
-              minLength: { value: 6, message: 'Mínimo 6 caracteres' }
+            rules={{
+              required: "La contraseña es requerida",
+              minLength: { value: 6, message: "Mínimo 6 caracteres" },
             }}
             render={({ field: { onChange, value }, fieldState: { error } }) => (
               <View style={styles.contenedorInput}>
@@ -178,14 +210,14 @@ export default function PantallaRegistro() {
                     onChangeText={onChange}
                     secureTextEntry={!mostrarContraseña}
                   />
-                  <TouchableOpacity 
+                  <TouchableOpacity
                     style={styles.botonOjo}
                     onPress={() => setMostrarContraseña(!mostrarContraseña)}
                   >
                     {mostrarContraseña ? (
-                      <Eye color="#bdbdbd" strokeWidth={1.5} /> 
+                      <Eye color="#bdbdbd" strokeWidth={1.5} />
                     ) : (
-                      <EyeClosed color="#bdbdbd" strokeWidth={1.5} />   
+                      <EyeClosed color="#bdbdbd" strokeWidth={1.5} />
                     )}
                   </TouchableOpacity>
                 </View>
@@ -194,12 +226,13 @@ export default function PantallaRegistro() {
             )}
           />
 
+          {/* Confirmar contraseña */}
           <Controller
             control={control}
             name="confirmPassword"
             rules={{
-              required: 'Confirma tu contraseña',
-              validate: value => value === contraseña || 'Las contraseñas no coinciden'
+              required: "Confirma tu contraseña",
+              validate: (value) => value === contraseña || "Las contraseñas no coinciden",
             }}
             render={({ field: { onChange, value }, fieldState: { error } }) => (
               <View style={styles.contenedorInput}>
@@ -213,14 +246,14 @@ export default function PantallaRegistro() {
                     onChangeText={onChange}
                     secureTextEntry={!mostrarConfirmarContraseña}
                   />
-                  <TouchableOpacity 
+                  <TouchableOpacity
                     style={styles.botonOjo}
                     onPress={() => setMostrarConfirmarContraseña(!mostrarConfirmarContraseña)}
                   >
                     {mostrarConfirmarContraseña ? (
-                      <Eye color="#bdbdbd" strokeWidth={1.5} /> 
+                      <Eye color="#bdbdbd" strokeWidth={1.5} />
                     ) : (
-                      <EyeClosed color="#bdbdbd" strokeWidth={1.5} />   
+                      <EyeClosed color="#bdbdbd" strokeWidth={1.5} />
                     )}
                   </TouchableOpacity>
                 </View>
@@ -229,20 +262,22 @@ export default function PantallaRegistro() {
             )}
           />
 
-          <TouchableOpacity 
-            style={styles.botonRegistro}
+          <TouchableOpacity
+            style={[styles.botonRegistro, cargando && { opacity: 0.6 }]}
             onPress={handleSubmit(manejarRegistro)}
             activeOpacity={0.9}
+            disabled={cargando}
           >
-            <Text style={styles.textoBotonRegistro}>Crear Cuenta</Text>
+            <Text style={styles.textoBotonRegistro}>
+              {cargando ? "Creando cuenta..." : "Crear Cuenta"}
+            </Text>
           </TouchableOpacity>
 
-          <TouchableOpacity 
-            style={styles.enlaceLogin}
-            onPress={() => router.push('/login')}
-          >
+
+          <TouchableOpacity style={styles.enlaceLogin} onPress={() => router.push("/login")}>
             <Text style={styles.textoEnlaceLogin}>
-              ¿Ya tienes cuenta? <Text style={styles.textoEnlaceLoginNegrita}>Iniciar sesión</Text>
+              ¿Ya tienes cuenta?{" "}
+              <Text style={styles.textoEnlaceLoginNegrita}>Iniciar sesión</Text>
             </Text>
           </TouchableOpacity>
         </View>
@@ -260,12 +295,7 @@ export default function PantallaRegistro() {
       >
         <View style={styles.overlayModal}>
           <Animated.View 
-            style={[
-              styles.modalElegante,
-              {
-                transform: [{ scale: escalaModal }]
-              }
-            ]}
+            style={[styles.modalElegante, { transform: [{ scale: escalaModal }] }]}
           >
             <View style={styles.contenedorIconoModal}>
               <Text style={styles.iconoExito}>✓</Text>
@@ -276,14 +306,7 @@ export default function PantallaRegistro() {
             </Text>
             <View style={styles.barraCarga}>
               <Animated.View 
-                style={[
-                  styles.progresoCarga,
-                  {
-                    transform: [{
-                      scaleX: progresoAncho
-                    }]
-                  }
-                ]} 
+                style={[styles.progresoCarga, { transform: [{ scaleX: progresoAncho }] }]} 
               />
             </View>
             <Text style={styles.textoRedireccion}>Redirigiendo al inicio...</Text>
@@ -299,29 +322,22 @@ export default function PantallaRegistro() {
       >
         <View style={styles.overlayModal}>
           <Animated.View 
-            style={[
-              styles.modalElegante,
-              {
-                transform: [{ scale: escalaModal }]
-              }
-            ]}
+            style={[styles.modalElegante, { transform: [{ scale: escalaModal }] }]}
           >
             <TouchableOpacity 
               style={styles.botonCerrarModal}
               onPress={cerrarModalError}
             >
-              <X size={24} color="#90A4AE" />
+              <Text style={{color:"#FFF", fontWeight:"bold"}}>X</Text>
             </TouchableOpacity>
 
             <View style={[styles.contenedorIconoModal, styles.contenedorIconoError]}>
-              <AlertTriangle size={32} color="#FF5252" />
+              <Text style={{ fontSize: 32, color: "#FF5252" }}>!</Text>
             </View>
 
             <Text style={styles.tituloModal}>Error de Registro</Text>
             
-            <Text style={styles.mensajeModal}>
-              {mensajeError}
-            </Text>
+            <Text style={styles.mensajeModal}>{mensajeError}</Text>
 
             <Text style={styles.descripcionModal}>
               Por favor verifica la información e intenta nuevamente
@@ -339,6 +355,7 @@ export default function PantallaRegistro() {
     </ScrollView>
   );
 }
+
 
 const styles = StyleSheet.create({
   contenedor: {

@@ -101,13 +101,15 @@ import { Almacenamiento } from '../utils/almacenamiento';
       setRutasDisponibles(rutasEjemplo);
     }, []);
 
-    const cargarDatosUsuario = () => {
-      const usuario = Almacenamiento.obtenerUsuarioActual();
-      const conductor = Almacenamiento.obtenerConductor();
-      
-      console.log('Usuario actual:', usuario?.email); 
-      console.log('Conductor obtenido:', conductor); 
-      
+    const cargarDatosUsuario = async () => {
+      const usuario = await Almacenamiento.obtenerUsuarioActual();
+      if (!usuario) return;
+
+      const conductor = await Almacenamiento.obtenerConductor();
+
+      console.log('Usuario actual:', usuario.email);
+      console.log('Conductor obtenido:', conductor);
+
       if (conductor) {
         setConductorRegistrado(true);
         setInfoConductor(conductor);
@@ -116,6 +118,7 @@ import { Almacenamiento } from '../utils/almacenamiento';
         setInfoConductor(null);
       }
     };
+
     const animarModal = () => {
       animacionModal.setValue(0);
       Animated.spring(animacionModal, {
@@ -382,17 +385,17 @@ import { Almacenamiento } from '../utils/almacenamiento';
                     
                     <View style={styles.filaInfo}>
                       <User size={20} color="#90A4AE" />
-                      <Text style={styles.textoInfo}>{obtenerNombreCompletoConductor()}</Text>
+                      <Text style={styles.textoInfo}>{infoConductor?.nombres} {infoConductor?.apellidos}</Text>
                     </View>
 
                     <View style={styles.filaInfo}>
                       <Car size={20} color="#90A4AE" />
-                      <Text style={styles.textoInfo}>{infoConductor?.marcaAuto}</Text>
+                      <Text style={styles.textoInfo}>{infoConductor?.marca_auto}</Text>
                     </View>
 
                     <View style={styles.filaInfo}>
-                      <Text style={styles.etiquetaInfo}>Color:</Text>
-                      <Text style={styles.textoInfo}>{infoConductor?.colorAuto}</Text>
+                      <Text style={styles.etiquetaInfo}>Color del auto:</Text>
+                      <Text style={styles.textoInfo}>{infoConductor?.color_auto}</Text>
                     </View>
 
                     <View style={styles.filaInfo}>

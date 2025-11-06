@@ -1,5 +1,6 @@
 import { useRouter } from 'expo-router';
-import { AlertTriangle, Eye, EyeClosed, UserPlus, X } from 'lucide-react-native';
+import { signInWithEmailAndPassword } from 'firebase/auth';
+import { AlertTriangle, Eye, EyeClosed, X } from 'lucide-react-native';
 import React, { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import {
@@ -14,6 +15,7 @@ import {
   TouchableOpacity,
   View
 } from 'react-native';
+import { auth } from '../firebase/db';
 import { Almacenamiento } from '../utils/almacenamiento';
 
 export default function PantallaLogin() {
@@ -22,10 +24,11 @@ export default function PantallaLogin() {
   const [mostrarContraseña, setMostrarContraseña] = useState(false);
   const [animacionDesvanecer] = useState(new Animated.Value(0));
   const [animacionDeslizar] = useState(new Animated.Value(50));
-  const [mostrarModalRegistro, setMostrarModalRegistro] = useState(false);
   const [mostrarModalError, setMostrarModalError] = useState(false);
   const [mensajeError, setMensajeError] = useState('');
   const [escalaModal] = useState(new Animated.Value(0));
+  const [cargando, setCargando] = useState(false);
+
 
   React.useEffect(() => {
     Animated.parallel([
@@ -53,80 +56,77 @@ export default function PantallaLogin() {
     }).start();
   };
 
-  const manejarLogin = (datos: any) => {
-    console.log('Datos de login:', datos);
-    
-    // Verificar si el usuario existe
-    const usuarioExistente = Almacenamiento.obtenerUsuarioPorEmail(datos.email);
-    
-    if (!usuarioExistente) {
-      // Mostrar modal elegante para registrar
-      setMensajeError('No tienes una cuenta registrada');
-      setMostrarModalRegistro(true);
-      animarModal();
-      return;
-    }
-    
-    // Validar credenciales
-    const usuario = Almacenamiento.verificarCredenciales(datos.email, datos.password);
-    
-    if (usuario) {
-      Almacenamiento.guardarUsuarioActual(usuario);
-      router.push('/principal');
-    } else {
-      setMensajeError('Contraseña incorrecta');
-      setMostrarModalError(true);
-      animarModal();
-    }
-  };
+  // Función de login con Firebase Auth
+  const manejarLogin = async (datos: any) => {
+      if (cargando) return; // evita múltiples envíos
+      setCargando(true);
+      setMensajeError("");
 
-  const irARegistro = () => {
-    setMostrarModalRegistro(false);
-    router.push('/registro');
-  };
+      try {
+        const { email, password } = datos;
 
-  const cerrarModalError = () => {
-    setMostrarModalError(false);
-  };
+        // Validar dominio institucional
+        if (!email.endsWith("@puce.edu.ec")) {
+          setMensajeError("Solo se permiten correos @puce.edu.ec");
+          setMostrarModalError(true);
+          animarModal();
+          return;
+        }
+
+        const credencial = await signInWithEmailAndPassword(auth, email, password);
+        const usuario = credencial.user;
+
+        // Guardar usuario localmente
+       await Almacenamiento.guardarUsuarioActual({
+          uid: usuario.uid,
+          email: usuario.email ?? "",
+          nombres: "",
+          apellidos: "",
+        });
+
+        // Redirigir a la pantalla principal
+        router.push("/principal");
+
+      } catch (error: any) {
+        let mensaje = "Error al iniciar sesión. Inténtalo nuevamente.";
+        if (error.code === "auth/user-not-found") mensaje = "Usuario no encontrado.";
+        else if (error.code === "auth/wrong-password") mensaje = "Contraseña incorrecta.";
+        else if (error.code === "auth/invalid-email") mensaje = "Correo inválido.";
+        else if (error.code === "auth/too-many-requests") mensaje = "Demasiados intentos fallidos. Inténtalo más tarde.";
+        else if (error.code === "auth/network-request-failed") mensaje = "Error de conexión. Revisa tu red.";
+
+        setMensajeError(mensaje);
+        setMostrarModalError(true);
+        animarModal();
+      } finally {
+        setCargando(false);
+      }
+    };
+
+
+  const cerrarModalError = () => setMostrarModalError(false);
 
   return (
     <ScrollView style={styles.contenedor} contentContainerStyle={styles.contenedorContenido}>
       <View style={styles.fondo} />
-      
       <Animated.View 
-        style={[
-          styles.contenido,
-          {
-            opacity: animacionDesvanecer,
-            transform: [{ translateY: animacionDeslizar }]
-          }
-        ]}
+        style={[styles.contenido, { opacity: animacionDesvanecer, transform: [{ translateY: animacionDeslizar }] }]}
       >
-        
         <View style={styles.encabezado}>
           <View style={styles.contenedorLogo}>
-            <Image 
-              source={require('../assets/images/logopucecar.png')}
-              style={styles.logo}
-              resizeMode="contain"
-            />
+            <Image source={require('../assets/images/logopucecar.png')} style={styles.logo} resizeMode="contain"/>
           </View>
           <Text style={styles.textoBienvenida}>Bienvenido de vuelta</Text>
         </View>
 
         <View style={styles.tarjetaFormulario}>
           <Text style={styles.tituloFormulario}>Iniciar Sesión</Text>
-          
+
+          {/* Email */}
           <Controller
             control={control}
             name="email"
-            rules={{
-              required: 'El correo es requerido',
-              pattern: {
-                value: /^[a-zA-Z]+@puce\.edu\.ec$/,
-                message: 'Solo correos @puce.edu.ec sin números'
-              }
-            }}
+            rules={{ required: 'El correo es requerido' }}
             render={({ field: { onChange, value }, fieldState: { error } }) => (
               <View style={styles.contenedorInput}>
                 <Text style={styles.etiquetaInput}>Correo Institucional</Text>
@@ -144,6 +144,7 @@ export default function PantallaLogin() {
             )}
           />
 
+          {/* Password */}
           <Controller
             control={control}
             name="password"
@@ -160,15 +161,8 @@ export default function PantallaLogin() {
                     onChangeText={onChange}
                     secureTextEntry={!mostrarContraseña}
                   />
-                  <TouchableOpacity 
-                    style={styles.botonOjo}
-                    onPress={() => setMostrarContraseña(!mostrarContraseña)}
-                  >
-                    {mostrarContraseña ? (
-                      <Eye color="#bdbdbd" strokeWidth={1.5} /> 
-                    ) : (
-                      <EyeClosed color="#bdbdbd" strokeWidth={1.5} />   
-                    )}
+                  <TouchableOpacity style={styles.botonOjo} onPress={() => setMostrarContraseña(!mostrarContraseña)}>
+                    {mostrarContraseña ? <Eye color="#bdbdbd" strokeWidth={1.5} /> : <EyeClosed color="#bdbdbd" strokeWidth={1.5} />}
                   </TouchableOpacity>
                 </View>
                 {error && <Text style={styles.textoError}>{error.message}</Text>}
@@ -176,24 +170,19 @@ export default function PantallaLogin() {
             )}
           />
 
-          <TouchableOpacity 
-            style={styles.botonLogin}
+          <TouchableOpacity
+            style={[styles.botonLogin, cargando && { opacity: 0.6 }]}
             onPress={handleSubmit(manejarLogin)}
             activeOpacity={0.9}
+            disabled={cargando}
           >
-            <Text style={styles.textoBotonLogin}>Ingresar</Text>
+            <Text style={styles.textoBotonLogin}>
+              {cargando ? "Entrando..." : "Iniciar Sesión"}
+            </Text>
           </TouchableOpacity>
 
-          <TouchableOpacity 
-            style={styles.enlaceRegistro}
-            onPress={() => router.push('/registro')}
-          >
-            <Text style={styles.textoEnlaceRegistro}>
-              ¿No tienes cuenta?{' '}
-              <Text style={styles.textoEnlaceRegistroNegrita}>
-                Crear cuenta
-              </Text>
-            </Text>
+          <TouchableOpacity style={styles.enlaceRegistro} onPress={() => router.push('/registro')}>
+            <Text style={styles.textoEnlaceRegistro}>¿No tienes cuenta? <Text style={styles.textoEnlaceRegistroNegrita}>Crear cuenta</Text></Text>
           </TouchableOpacity>
         </View>
 
@@ -202,101 +191,18 @@ export default function PantallaLogin() {
         </View>
       </Animated.View>
 
-      {/* Modal Elegante - Registrar Cuenta */}
-      <Modal
-        visible={mostrarModalRegistro}
-        transparent={true}
-        animationType="fade"
-      >
+      {/* Modal de error */}
+      <Modal visible={mostrarModalError} transparent={true} animationType="fade">
         <View style={styles.overlayModal}>
-          <Animated.View 
-            style={[
-              styles.modalElegante,
-              {
-                transform: [{ scale: escalaModal }]
-              }
-            ]}
-          >
-            <TouchableOpacity 
-              style={styles.botonCerrarModal}
-              onPress={() => setMostrarModalRegistro(false)}
-            >
-              <X size={24} color="#90A4AE" />
-            </TouchableOpacity>
-
-            <View style={styles.contenedorIconoModal}>
-              <UserPlus size={48} color="#00B0FF" />
-            </View>
-
-            <Text style={styles.tituloModal}>¡Únete a PUCE CAR!</Text>
-            
-            <Text style={styles.mensajeModal}>
-              {mensajeError}. ¿Te gustaría crear una cuenta ahora?
-            </Text>
-
-            <Text style={styles.descripcionModal}>
-              Regístrate en segundos y comienza a disfrutar de viajes compartidos con la comunidad PUCE
-            </Text>
-
-            <View style={styles.contenedorBotonesModal}>
-              <TouchableOpacity 
-                style={styles.botonSecundarioModal}
-                onPress={() => setMostrarModalRegistro(false)}
-              >
-                <Text style={styles.textoBotonSecundario}>Quizás luego</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity 
-                style={styles.botonPrincipalModal}
-                onPress={irARegistro}
-              >
-                <Text style={styles.textoBotonPrincipal}>Crear Cuenta</Text>
-              </TouchableOpacity>
-            </View>
-          </Animated.View>
-        </View>
-      </Modal>
-
-      {/* Modal Elegante - Error */}
-      <Modal
-        visible={mostrarModalError}
-        transparent={true}
-        animationType="fade"
-      >
-        <View style={styles.overlayModal}>
-          <Animated.View 
-            style={[
-              styles.modalElegante,
-              {
-                transform: [{ scale: escalaModal }]
-              }
-            ]}
-          >
-            <TouchableOpacity 
-              style={styles.botonCerrarModal}
-              onPress={cerrarModalError}
-            >
-              <X size={24} color="#90A4AE" />
-            </TouchableOpacity>
-
+          <Animated.View style={[styles.modalElegante, { transform: [{ scale: escalaModal }] }]}>
+            <TouchableOpacity style={styles.botonCerrarModal} onPress={cerrarModalError}><X size={24} color="#90A4AE" /></TouchableOpacity>
             <View style={[styles.contenedorIconoModal, styles.contenedorIconoError]}>
               <AlertTriangle size={32} color="#FF5252" />
             </View>
-
             <Text style={styles.tituloModal}>Error de Acceso</Text>
-            
-            <Text style={styles.mensajeModal}>
-              {mensajeError}
-            </Text>
-
-            <Text style={styles.descripcionModal}>
-              Por favor verifica tus credenciales e intenta nuevamente
-            </Text>
-
-            <TouchableOpacity 
-              style={styles.botonPrincipalModalEntendido}
-              onPress={cerrarModalError}
-            >
+            <Text style={styles.mensajeModal}>{mensajeError}</Text>
+            <Text style={styles.descripcionModal}>Por favor verifica tus credenciales e intenta nuevamente</Text>
+            <TouchableOpacity style={styles.botonPrincipalModalEntendido} onPress={cerrarModalError}>
               <Text style={styles.textoBotonEntendido}>Entendido</Text>
             </TouchableOpacity>
           </Animated.View>
