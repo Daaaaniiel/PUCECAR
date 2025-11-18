@@ -1,378 +1,57 @@
-//registro-conductor.tsx//
-
-import { useRouter } from "expo-router";
-import { push, set, get, query, orderByChild, equalTo } from "firebase/database";
-import React, { useState } from "react";
+import * as ImagePicker from 'expo-image-picker';
+import { useRouter } from 'expo-router';
+import { get, query, orderByChild, equalTo } from "firebase/database";
 import {
-  Animated,
+  ArrowLeft,
+  Badge,
+  Camera,
+  Car,
+  Car as CarIcon,
+  CheckCircle,
+  Clock,
+  MapPin,
+  Palette,
+  Phone,
+  Scan,
+  User,
+  Users,
+  X
+} from 'lucide-react-native';
+import React, { useEffect, useState } from 'react';
+import { Controller, useForm } from 'react-hook-form';
+import {
+  ActivityIndicator,
   Alert,
+  Animated,
+  Dimensions,
+  Easing,
+  Image,
+  Keyboard,
+  Modal,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
-  View,
-  Modal
-} from "react-native";
-import { refs } from "../firebase/db";
-import { Almacenamiento } from "../utils/almacenamiento";
-import { CheckCircle, Car, User, Badge, Palette, Phone, MapPin, Users, Clock } from 'lucide-react-native';
+  TouchableWithoutFeedback,
+  View
+} from 'react-native';
+import { Almacenamiento } from '../utils/almacenamiento';
+import { refs } from '../firebase/db';
 
-export default function RegistroConductor() {
-  const router = useRouter();
-  const [nombres, setNombres] = useState("");
-  const [apellidos, setApellidos] = useState("");
-  const [marcaAuto, setMarcaAuto] = useState("");
-  const [colorAuto, setColorAuto] = useState("");
-  const [placa, setPlaca] = useState("");
-  const [telefono, setTelefono] = useState("");
-  const [enviando, setEnviando] = useState(false);
-  const [mostrarModalExito, setMostrarModalExito] = useState(false);
-  const [escalaModal] = useState(new Animated.Value(0));
-  const [progresoAncho] = useState(new Animated.Value(0));
-  const [mostrarModalCancelar, setMostrarModalCancelar] = useState(false);
-  const [escalaModalCancelar] = useState(new Animated.Value(0)); 
+const { height: screenHeight } = Dimensions.get('window');
 
-
-
-  const validarCampos = () => {
-    if (!nombres || !apellidos || !marcaAuto || !colorAuto || !placa || !telefono) {
-      Alert.alert("Campos incompletos", "Por favor llena todos los campos.");
-      return false;
-    }
-    return true;
-  };
-
-  const mostrarAnimacionExito = () => {
-    setMostrarModalExito(true);
-    escalaModal.setValue(0);
-    progresoAncho.setValue(0);
-
-    Animated.spring(escalaModal, { toValue: 1, tension: 50, friction: 7, useNativeDriver: true }).start();
-    Animated.timing(progresoAncho, { toValue: 1, duration: 2000, useNativeDriver: true }).start();
-
-    setTimeout(() => {
-      setMostrarModalExito(false);
-      router.replace("/principal");
-    }, 2000);
-  };
-
-    const confirmarCancelar = () => {
-      console.log("Presionó cancelar"); // 👈 agrega esto
-      if (nombres || apellidos || marcaAuto || colorAuto || placa || telefono) {
-        setMostrarModalCancelar(true);
-        escalaModalCancelar.setValue(0);
-        Animated.spring(escalaModalCancelar, {
-          toValue: 1,
-          tension: 50,
-          friction: 7,
-          useNativeDriver: true,
-        }).start();
-      } else {
-        router.back();
-      }
-    };
-
-    const cancelarRegistro = () => {
-      setMostrarModalCancelar(false);
-      router.back(); // Regresa a la pantalla anterior
-    };
-
-    const cerrarModalCancelar = () => {
-      setMostrarModalCancelar(false); // Solo cierra el modal
-    };
-
-  const validarSoloLetras = (texto: string) => {
-    return texto.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑ\s]/g, '');
-  };
-
-  const validarSoloNumeros = (texto: string) => {
-    return texto.replace(/[^0-9]/g, '');
-  };
-
-  const formatearPlaca = (texto: string) => {
-    let placaLimpia = texto.replace(/[^a-zA-Z0-9-]/g, '').toUpperCase();
-    if (placaLimpia.length > 3 && !placaLimpia.includes('-')) {
-      const letras = placaLimpia.substring(0, 3);
-      const numeros = placaLimpia.substring(3, 7);
-      return `${letras}-${numeros}`;
-    }
-    return placaLimpia;
-  };
-
-  const formatearTelefono = (texto: string) => {
-    const numeros = validarSoloNumeros(texto);
-    if (numeros.startsWith('593')) {
-      const resto = numeros.substring(3, 13);
-      if (resto.length <= 3) return `593 ${resto}`;
-      if (resto.length <= 6) return `593 ${resto.substring(0, 3)} ${resto.substring(3)}`;
-      return `593 ${resto.substring(0, 3)} ${resto.substring(3, 6)} ${resto.substring(6, 10)}`;
-    } else {
-      if (numeros.length <= 3) return `593 ${numeros}`;
-      if (numeros.length <= 6) return `593 ${numeros.substring(0, 3)} ${numeros.substring(3)}`;
-      return `593 ${numeros.substring(0, 3)} ${numeros.substring(3, 6)} ${numeros.substring(6, 10)}`;
-    }
-  };
-
-  const enviarFormulario = async () => {
-    if (!validarCampos()) return;
-    setEnviando(true);
-
-    try {
-      const usuarioActual = await Almacenamiento.obtenerUsuarioActual();
-        if (!usuarioActual || !usuarioActual.uid) {
-          Alert.alert("Error", "Debes iniciar sesión antes de registrar un conductor.");
-          setEnviando(false);
-          return;
-        }
-
-        const datosConductor: Conductor = {
-          usuario_id: usuarioActual.uid, // ahora seguro que es string
-          autocamico: usuarioActual.email ?? "",
-          nombres: nombres.trim(),
-          apellidos: apellidos.trim(),
-          marca_auto: marcaAuto.trim(),
-          color_auto: colorAuto.trim(),
-          placa: placa.trim(),
-          telefono: telefono.trim(),
-          asientos_disponibles: 4,
-          rating: 5.0,
-          viajes_completados: 0,
-          fecha_creacion: new Date().toISOString(),
-        };
-
-      // Verificamos si ya existe un conductor con ese UID
-      const q = query(refs.conductores, orderByChild("usuario_id"), equalTo(usuarioActual.uid));
-      const snapshot = await get(q);
-
-      if (snapshot.exists()) {
-        Alert.alert("Atención", "Ya has registrado un conductor con este usuario.");
-        setEnviando(false);
-        return;
-      }
-
-      const nuevoRef = push(refs.conductores);
-      await set(nuevoRef, datosConductor);
-      await Almacenamiento.guardarConductor(datosConductor);
-
-      const usuarioActualizado = { ...usuarioActual, rol: "conductor", esConductor: true };
-      await Almacenamiento.guardarUsuarioActual(usuarioActualizado);
-
-      mostrarAnimacionExito();
-    } catch (error) {
-      console.error("Error al registrar conductor:", error);
-      Alert.alert("Error", "No se pudo registrar el conductor.");
-    } finally {
-      setEnviando(false);
-    }
-  };
-
-  return (
-    <View style={styles.contenedor}>
-      <ScrollView style={styles.contenido} showsVerticalScrollIndicator={false}>
-        <View style={styles.tarjetaFormulario}>
-          <View style={styles.contenedorIcono}>
-            <Car size={48} color="#00B0FF" />
-          </View>
-
-          <Text style={styles.titulo}>Registro de Conductor</Text>
-          <Text style={styles.subtitulo}>Completa tu perfil para comenzar a compartir rutas.</Text>
-
-          {/* Inputs */}
-          <View style={styles.contenedorInput}>
-            <Text style={styles.etiquetaInput}>Nombres *</Text>
-            <View style={styles.contenedorInputInterno}>
-              <User size={20} color="#90A4AE" style={styles.iconoInput} />
-              <TextInput
-                style={styles.input}
-                placeholder="Ej: Juan Carlos"
-                placeholderTextColor="#90A4AE"
-                value={nombres}
-                onChangeText={(text) => setNombres(validarSoloLetras(text))}
-                maxLength={80}
-              />
-            </View>
-          </View>
-
-          <View style={styles.contenedorInput}>
-            <Text style={styles.etiquetaInput}>Apellidos *</Text>
-            <View style={styles.contenedorInputInterno}>
-              <User size={20} color="#90A4AE" style={styles.iconoInput} />
-              <TextInput
-                style={styles.input}
-                placeholder="Ej: Pérez González"
-                placeholderTextColor="#90A4AE"
-                value={apellidos}
-                onChangeText={(text) => setApellidos(validarSoloLetras(text))}
-                maxLength={80}
-              />
-            </View>
-          </View>
-
-          <View style={styles.contenedorInput}>
-            <Text style={styles.etiquetaInput}>Marca del Auto *</Text>
-            <View style={styles.contenedorInputInterno}>
-              <Car size={20} color="#90A4AE" style={styles.iconoInput} />
-              <TextInput
-                style={styles.input}
-                placeholder="Ej: Toyota"
-                placeholderTextColor="#90A4AE"
-                value={marcaAuto}
-                onChangeText={setMarcaAuto}
-                maxLength={30}
-              />
-            </View>
-          </View>
-
-          <View style={styles.contenedorInput}>
-            <Text style={styles.etiquetaInput}>Color del Auto *</Text>
-            <View style={styles.contenedorInputInterno}>
-              <Palette size={20} color="#90A4AE" style={styles.iconoInput} />
-              <TextInput
-                style={styles.input}
-                placeholder="Ej: Blanco"
-                placeholderTextColor="#90A4AE"
-                value={colorAuto}
-                onChangeText={(text) => setColorAuto(validarSoloLetras(text))}
-                maxLength={15}
-              />
-            </View>
-          </View>
-
-          <View style={styles.contenedorInput}>
-            <Text style={styles.etiquetaInput}>Placa *</Text>
-            <View style={styles.contenedorInputInterno}>
-              <Badge size={20} color="#90A4AE" style={styles.iconoInput} />
-              <TextInput
-                style={styles.input}
-                placeholder="ABC-1234"
-                placeholderTextColor="#90A4AE"
-                value={placa}
-                onChangeText={(text) => setPlaca(formatearPlaca(text))}
-                maxLength={8}
-                autoCapitalize="characters"
-              />
-            </View>
-          </View>
-
-          <View style={styles.contenedorInput}>
-            <Text style={styles.etiquetaInput}>Teléfono *</Text>
-            <View style={styles.contenedorInputInterno}>
-              <Phone size={20} color="#90A4AE" style={styles.iconoInput} />
-              <TextInput
-                style={styles.input}
-                placeholder="593 099 123 4567"
-                placeholderTextColor="#90A4AE"
-                value={telefono}
-                onChangeText={(text) => setTelefono(formatearTelefono(text))}
-                keyboardType="phone-pad"
-                maxLength={17}
-              />
-            </View>
-          </View>
-
-          {/* Sección Informativa */}
-          <View style={styles.seccionInfo}>
-            <Text style={styles.tituloInfo}>¿Cómo funciona?</Text>
-            <View style={styles.itemInfo}>
-              <MapPin size={20} color="#00B0FF" />
-              <Text style={styles.textoInfo}>Publica tus rutas diarias a la PUCE</Text>
-            </View>
-            <View style={styles.itemInfo}>
-              <Users size={20} color="#00B0FF" />
-              <Text style={styles.textoInfo}>Comparte costos con otros estudiantes</Text>
-            </View>
-            <View style={styles.itemInfo}>
-              <Clock size={20} color="#00B0FF" />
-              <Text style={styles.textoInfo}>Define horarios que se adapten a tu clase</Text>
-            </View>
-            <View style={styles.itemInfo}>
-              <Car size={20} color="#00B0FF" />
-              <Text style={styles.textoInfo}>Gana dinero extra mientras vas a la universidad</Text>
-            </View>
-          </View>
-
-          {/* Botón de Registro */}
-            <TouchableOpacity
-              style={[styles.botonEnviar, enviando && styles.botonEnviarDeshabilitado]}
-              onPress={enviarFormulario}
-              disabled={enviando}
-            >
-              <Text style={styles.textoBotonEnviar}>
-                {enviando ? "Procesando..." : "Registrar"}
-              </Text>
-            </TouchableOpacity>
-
-            {/* 🔹 Botón Cancelar con modal de confirmación */}
-            <TouchableOpacity
-              style={[styles.botonEnviar, { backgroundColor: "#FF5252", marginTop: 12 }]}
-              onPress={confirmarCancelar} // ✅ Llama al modal
-            >
-              <Text style={styles.textoBotonEnviar}>Cancelar</Text>
-            </TouchableOpacity>
-            </View>
-            </ScrollView>
-
-            {/* Modal de Éxito */}
-            <Modal visible={mostrarModalExito} transparent animationType="fade">
-              <View style={styles.overlayModal}>
-                <Animated.View style={[styles.modalExito, { transform: [{ scale: escalaModal }] }]}>
-                  <View style={styles.iconoExito}>
-                    <CheckCircle size={36} color="#000000" />
-                  </View>
-                  <Text style={styles.tituloExito}>¡Conductor Registrado!</Text>
-                  <Text style={styles.mensajeExito}>
-                    Tu perfil de conductor ha sido creado exitosamente
-                  </Text>
-                  <Text style={styles.descripcionExito}>
-                    Ahora puedes comenzar a publicar tus rutas y compartir viajes con la comunidad PUCE
-                  </Text>
-                  <View style={styles.barraCarga}>
-                    <Animated.View
-                      style={[styles.progresoCarga, { transform: [{ scaleX: progresoAncho }] }]}
-                    />
-                  </View>
-                  <Text style={styles.textoRedireccion}>Redirigiendo al inicio...</Text>
-                </Animated.View>
-              </View>
-            </Modal>
-
-            {/* 🔹 Modal Cancelar */}
-            <Modal visible={mostrarModalCancelar} transparent animationType="fade">
-              <View style={styles.overlayModal}>
-                <Animated.View
-                  style={[
-                    styles.modalCerrarSesion, // puedes usar este mismo estilo o crear uno nuevo
-                    { transform: [{ scale: escalaModalCancelar }] },
-                  ]}
-                >
-                  <Text style={styles.tituloModalCerrar}>¿Estás seguro de cancelar?</Text>
-                  <Text style={styles.textoModalCerrar}>
-                    Se perderán todos los datos ingresados en el formulario si sales ahora.
-                  </Text>
-
-                  <View style={styles.botonesModalCerrar}>
-                    <TouchableOpacity
-                      style={styles.botonModalCancelar}
-                      onPress={cancelarRegistro} // ✅ Confirma cancelación
-                    >
-                      <Text style={styles.textoBotonModal}>Sí, salir</Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      style={styles.botonModalCerrar}
-                      onPress={cerrarModalCancelar} // ❌ Cierra sin cancelar
-                    >
-                      <Text style={styles.textoBotonModal}>Continuar</Text>
-                    </TouchableOpacity>
-                  </View>
-                </Animated.View>
-              </View>
-            </Modal>
-            </View>
-
-              );
+// Interfaces para tipado - CORREGIDAS para coincidir con almacenamiento.ts
+interface DatosConductor {
+  nombres: string;
+  apellidos: string;
+  marcaAuto: string;
+  colorAuto: string;
+  placa: string;
+  telefono: string;
 }
+
 interface Conductor {
   usuario_id: string;
   autocamico: string;
@@ -388,129 +67,1720 @@ interface Conductor {
   fecha_creacion: string;
 }
 
+// Servicio OCR usando OCR.space (PLAN GRATUITO - 25,000 requests/mes)
+class OCRService {
+  private static readonly API_URL = 'https://api.ocr.space/parse/image';
+  // API Key gratuita de OCR.space - 25,000 requests por mes
+  private static readonly API_KEY = 'K82717777588957';
+
+  static async extraerPlacaDesdeImagen(base64Image: string): Promise<string> {
+    try {
+      console.log('Enviando imagen...');
+      
+      const formData = new FormData();
+      
+      // Para OCR.space, enviamos la imagen en base64 directamente
+      formData.append('base64Image', `data:image/jpeg;base64,${base64Image}`);
+      formData.append('apikey', this.API_KEY);
+      formData.append('language', 'spa'); // Español para mejor reconocimiento
+      formData.append('isOverlayRequired', 'false');
+      formData.append('isTable', 'false');
+      formData.append('scale', 'true');
+      formData.append('OCREngine', '2'); // Motor 2 es más preciso
+
+      console.log('Enviando solicitud...');
+      
+      const response = await fetch(this.API_URL, {
+        method: 'POST',
+        body: formData,
+        headers: {
+          'Content-Type': 'multipart/form-data',
+        },
+      });
+
+      console.log('Response status:', response.status);
+      
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(`Error en la API: ${response.status}`);
+      }
+
+      const data = await response.json();
+      console.log('Response data:', JSON.stringify(data, null, 2));
+
+      // Verificar si la API retornó un error
+      if (data.IsErroredOnProcessing) {
+        throw new Error(data.ErrorMessage || 'Error en el procesamiento de OCR');
+      }
+
+      const textoCompleto = this.extraerTextoDeResultadoOCRspace(data);
+      
+      if (!textoCompleto) {
+        throw new Error('No se detectó texto en la imagen');
+      }
+
+      console.log('Texto detectado:', textoCompleto);
+      
+      const placa = this.extraerPlacaDesdeTexto(textoCompleto);
+      
+      if (!placa) {
+        throw new Error('No se pudo identificar una placa válida en la imagen. Texto detectado: ' + textoCompleto);
+      }
+
+      console.log('Placa extraída:', placa);
+      return placa;
+      
+    } catch (error) {
+      throw new Error('Error al procesar la imagen: ' + (error instanceof Error ? error.message : 'Error desconocido'));
+    }
+  }
+
+  private static extraerTextoDeResultadoOCRspace(data: any): string {
+    try {
+      // OCR.space devuelve el texto en data.ParsedResults[0].ParsedText
+      if (data?.ParsedResults && data.ParsedResults.length > 0) {
+        const parsedResult = data.ParsedResults[0];
+        if (parsedResult.ParsedText) {
+          const textoLimpio = parsedResult.ParsedText.replace(/\r\n/g, ' ').replace(/\s+/g, ' ').trim();
+          console.log('Texto limpio extraído:', textoLimpio);
+          return textoLimpio;
+        }
+      }
+      
+      return '';
+      
+    } catch (error) {
+      return '';
+    }
+  }
+
+  private static extraerPlacaDesdeTexto(texto: string): string | null {
+    console.log('🔎 Buscando patrón de placa en:', texto);
+    
+    // Patrones para placas ecuatorianas - MEJORADOS
+    const patrones = [
+      /[A-Z]{3}-?\d{3,4}/g, // Formato estándar: ABC-123 o ABC-1234
+      /[A-Z]{2,3}\s?-?\s?\d{3,4}/g, // Con espacios o guiones
+      /PLACA\s*:?\s*([A-Z0-9-]+)/i, // Texto "PLACA: ABC-123"
+      /([A-Z]{3}\d{3,4})/g, // Sin guión: ABC123
+      /[A-Z]{3}\s?\d{3,4}/g, // Con espacio opcional
+      /[A-Z]{2}-\d{3,4}/g, // Formato antiguo
+      /[A-Z]{3}[- ]?[0-9]{3,4}/g, // Variaciones con espacio/guion
+    ];
+
+    for (const patron of patrones) {
+      const coincidencias = texto.match(patron);
+      console.log(`🔍 Patrón ${patron}:`, coincidencias);
+      
+      if (coincidencias) {
+        for (const coincidencia of coincidencias) {
+          const placaLimpia = this.limpiarYFormatearPlaca(coincidencia);
+          console.log(`🔄 Coincidencia limpia: ${coincidencia} -> ${placaLimpia}`);
+          
+          if (this.esPlacaValida(placaLimpia)) {
+            console.log('✅ Placa válida encontrada:', placaLimpia);
+            return placaLimpia;
+          }
+        }
+      }
+    }
+
+    console.log('❌ No se encontró patrón de placa válido');
+    
+    // Intentar búsqueda manual en el texto
+    const posiblesPlacas = this.buscarPlacasManualmente(texto);
+    if (posiblesPlacas.length > 0) {
+      console.log('🔄 Posibles placas encontradas manualmente:', posiblesPlacas);
+      return posiblesPlacas[0];
+    }
+
+    return null;
+  }
+
+  private static buscarPlacasManualmente(texto: string): string[] {
+    const palabras = texto.split(/\s+/);
+    const posiblesPlacas: string[] = [];
+    
+    for (const palabra of palabras) {
+      const placaLimpia = this.limpiarYFormatearPlaca(palabra);
+      if (this.esPlacaValida(placaLimpia)) {
+        posiblesPlacas.push(placaLimpia);
+      }
+    }
+    
+    return posiblesPlacas;
+  }
+
+  private static limpiarYFormatearPlaca(texto: string): string {
+    // Limpiar caracteres no deseados, mantener letras, números y guiones
+    let placaLimpia = texto.replace(/[^A-Z0-9-]/gi, '').toUpperCase();
+    
+    console.log(`🛠️ Limpiando placa: ${texto} -> ${placaLimpia}`);
+    
+    // Asegurar formato con guión si no lo tiene
+    if (!placaLimpia.includes('-') && placaLimpia.length >= 6) {
+      const letras = placaLimpia.substring(0, 3);
+      const numeros = placaLimpia.substring(3);
+      placaLimpia = `${letras}-${numeros}`;
+      console.log(`🔄 Placa formateada: ${placaLimpia}`);
+    }
+    
+    return placaLimpia;
+  }
+
+  private static esPlacaValida(placa: string): boolean {
+    // Validar formato de placa ecuatoriana: 3 letras + guión + 3-4 números
+    const patronPlaca = /^[A-Z]{3}-\d{3,4}$/;
+    const esValida = patronPlaca.test(placa);
+    console.log(`✅ Validación placa ${placa}: ${esValida}`);
+    return esValida;
+  }
+}
+
+// Componente EscannerPlaca con OCR.space
+function EscannerPlaca({ 
+  visible, 
+  onClose, 
+  onPlacaDetectada 
+}: { 
+  visible: boolean; 
+  onClose: () => void; 
+  onPlacaDetectada: (placa: string) => void;
+}) {
+  const [procesando, setProcesando] = useState(false);
+  const [pasoActual, setPasoActual] = useState<'instrucciones' | 'seleccionando' | 'procesando' | 'completado'>('instrucciones');
+  const [placaDetectada, setPlacaDetectada] = useState('');
+  const [imagenSeleccionada, setImagenSeleccionada] = useState<string | null>(null);
+
+  // Solicitar permisos al montar el componente
+  useEffect(() => {
+    (async () => {
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Se necesitan permisos para acceder a la galería');
+      }
+    })();
+  }, []);
+
+  const seleccionarDeGaleria = async () => {
+    try {
+      setPasoActual('seleccionando');
+      
+      const resultado = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [4, 3],
+        quality: 0.8,
+        base64: true,
+      });
+
+      console.log('📸 Resultado galería:', resultado);
+
+      if (!resultado.canceled && resultado.assets && resultado.assets[0]) {
+        const imagen = resultado.assets[0];
+        setImagenSeleccionada(imagen.uri);
+        await procesarImagen(imagen.base64!);
+      } else {
+        setPasoActual('instrucciones');
+      }
+    } catch (error) {
+      Alert.alert('Error', 'No se pudo seleccionar la imagen');
+      setPasoActual('instrucciones');
+    }
+  };
+
+  const tomarFoto = async () => {
+    try {
+      setPasoActual('seleccionando');
+      
+      const { status } = await ImagePicker.requestCameraPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Se necesitan permisos para usar la cámara');
+        setPasoActual('instrucciones');
+        return;
+      }
+
+      const resultado = await ImagePicker.launchCameraAsync({
+        allowsEditing: true,
+        aspect: [4, 3],
+        quality: 0.8,
+        base64: true,
+      });
+
+      console.log('📸 Resultado cámara:', resultado);
+
+      if (!resultado.canceled && resultado.assets && resultado.assets[0]) {
+        const imagen = resultado.assets[0];
+        setImagenSeleccionada(imagen.uri);
+        await procesarImagen(imagen.base64!);
+      } else {
+        setPasoActual('instrucciones');
+      }
+    } catch (error) {
+      Alert.alert('Error', 'No se pudo tomar la foto');
+      setPasoActual('instrucciones');
+    }
+  };
+
+  const procesarImagen = async (base64Image: string) => {
+    setProcesando(true);
+    setPasoActual('procesando');
+    
+    try {
+      console.log('Procesando imagen...');
+      const placa = await OCRService.extraerPlacaDesdeImagen(base64Image);
+      
+      console.log('Placa detectada correctamente:', placa);
+      setPlacaDetectada(placa);
+      setPasoActual('completado');
+      
+      // Esperar un momento para mostrar el resultado y luego cerrar
+      setTimeout(() => {
+        onPlacaDetectada(placa);
+        onClose();
+      }, 2000);
+      
+    } catch (error: any) {
+      Alert.alert(
+        'Error en escaneo OCR',
+        error.message || 'No se pudo detectar la placa. Asegúrate de que esté visible y bien enfocada.',
+        [
+          { 
+            text: 'Reintentar', 
+            onPress: () => setPasoActual('instrucciones') 
+          },
+          { 
+            text: 'Cancelar', 
+            style: 'cancel',
+            onPress: onClose
+          }
+        ]
+      );
+      setPasoActual('instrucciones');
+    } finally {
+      setProcesando(false);
+    }
+  };
+
+  const renderContenido = () => {
+    switch (pasoActual) {
+      case 'instrucciones':
+        return (
+          <View style={styles.pasoContenido}>
+            <View style={styles.iconoEscanner}>
+              <Scan size={64} color="#00B0FF" />
+            </View>
+            <Text style={styles.tituloPaso}>Escáner Automático de Placas</Text>
+            <Text style={styles.descripcionPaso}>
+              Lee las intrucciones antes de empezar
+            </Text>
+            
+            <View style={styles.listaInstrucciones}>
+              <Text style={styles.itemInstruccion}>• Enfoca claramente la placa</Text>
+              <Text style={styles.itemInstruccion}>• Buena iluminación</Text>
+              <Text style={styles.itemInstruccion}>• Placa completa y visible</Text>
+              <Text style={styles.itemInstruccion}>• Evita reflejos y sombras</Text>
+            </View>
+
+            <View style={styles.contenedorBotonesOpciones}>
+              <TouchableOpacity 
+                style={[styles.botonOpcion, styles.botonCamara]}
+                onPress={tomarFoto}
+              >
+                <Camera size={32} color="#00B0FF" />
+                <Text style={styles.textoBotonOpcion}>Tomar Foto</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity 
+                style={[styles.botonOpcion, styles.botonGaleria]}
+                onPress={seleccionarDeGaleria}
+              >
+                <View style={styles.iconoGaleriaPlaceholder}>
+                  <Text style={styles.iconoGaleriaText}>📁</Text>
+                </View>
+                <Text style={styles.textoBotonOpcion}>Desde Galería</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        );
+
+      case 'seleccionando':
+        return (
+          <View style={styles.pasoContenido}>
+            <ActivityIndicator size="large" color="#00B0FF" />
+            <Text style={styles.tituloPaso}>Preparando imagen...</Text>
+            <Text style={styles.descripcionPaso}>
+              Cargando imagen para procesamiento
+            </Text>
+          </View>
+        );
+
+      case 'procesando':
+        return (
+          <View style={styles.pasoContenido}>
+            <ActivityIndicator size="large" color="#00B0FF" />
+            <Text style={styles.tituloPaso}>Analizando tú placa...</Text>
+            <Text style={styles.descripcionPaso}>
+              Procesando imagen y detectando texto
+              Puede tardar unos segundos
+            </Text>
+            {imagenSeleccionada && (
+              <Image 
+                source={{ uri: imagenSeleccionada }}
+                style={styles.vistaPreviaImagen}
+                resizeMode="contain"
+              />
+            )}
+          </View>
+        );
+
+      case 'completado':
+        return (
+          <View style={styles.pasoContenido}>
+            <View style={styles.iconoExito}>
+              <CheckCircle size={64} color="#10B981" />
+            </View>
+            <Text style={styles.tituloPaso}>¡Placa Detectada!</Text>
+            <View style={styles.placaResultado}>
+              <Text style={styles.textoPlaca}>{placaDetectada}</Text>
+            </View>
+            <Text style={styles.descripcionPaso}>
+              Placa extraída usando OCR.space
+            </Text>
+            {imagenSeleccionada && (
+              <Image 
+                source={{ uri: imagenSeleccionada }}
+                style={styles.vistaPreviaImagen}
+                resizeMode="contain"
+              />
+            )}
+          </View>
+        );
+
+      default:
+        return null;
+    }
+  };
+
+  return (
+    <Modal visible={visible} animationType="slide">
+      {/* Status Bar específico para el escáner */}
+      <StatusBar 
+        backgroundColor="#0A1429" 
+        barStyle="light-content" 
+      />
+      <View style={styles.contenedorEscanner}>
+        <View style={styles.headerEscanner}>
+          <TouchableOpacity style={styles.botonCerrar} onPress={onClose}>
+            <X size={24} color="#FFFFFF" />
+          </TouchableOpacity>
+          <Text style={styles.tituloEscanner}>
+            {pasoActual === 'instrucciones' ? 'Escanear Placa' : 
+             pasoActual === 'seleccionando' ? 'Seleccionando' :
+             pasoActual === 'procesando' ? 'Procesando OCR' : 'Placa Detectada'}
+          </Text>
+          <View style={styles.espacioVacio} />
+        </View>
+
+        {renderContenido()}
+      </View>
+    </Modal>
+  );
+}
+
+// Función para validar si una placa ya existe
+const validarPlacaExistente = async (placa: string): Promise<boolean> => {
+  try {
+    const q = query(refs.conductores, orderByChild("placa"), equalTo(placa));
+    const snapshot = await get(q);
+    return snapshot.exists();
+  } catch (error) {
+    console.error("Error validando placa:", error);
+    return false;
+  }
+};
+
+// Función para validar si un teléfono ya existe
+const validarTelefonoExistente = async (telefono: string): Promise<boolean> => {
+  try {
+    const q = query(refs.conductores, orderByChild("telefono"), equalTo(telefono));
+    const snapshot = await get(q);
+    return snapshot.exists();
+  } catch (error) {
+    console.error("Error validando teléfono:", error);
+    return false;
+  }
+};
+
+export default function PantallaRegistroConductor() {
+  const router = useRouter();
+  const { control, handleSubmit, formState: { errors, isValid }, setValue, watch } = useForm<DatosConductor>({ mode: 'onChange' });
+  const [enviando, setEnviando] = useState(false);
+  const [mostrarModalExito, setMostrarModalExito] = useState(false);
+  const [escalaModal] = useState(new Animated.Value(0));
+  const [progresoAncho] = useState(new Animated.Value(0));
+  const [contenidoDesplazado] = useState(new Animated.Value(0));
+  const [tecladoVisible, setTecladoVisible] = useState(false);
+  const [animacionDesvanecer] = useState(new Animated.Value(0));
+  const [animacionDeslizar] = useState(new Animated.Value(50));
+  const [brilloBoton] = useState(new Animated.Value(0));
+  const [mostrarEscanner, setMostrarEscanner] = useState(false);
+  const [cargandoDatosUsuario, setCargandoDatosUsuario] = useState(true);
+
+  // Cargar datos del usuario al montar el componente
+  // En la parte del useEffect que carga los datos del usuario, reemplaza esto:
+useEffect(() => {
+  const cargarDatosUsuario = async () => {
+    try {
+      const usuarioActual = await Almacenamiento.obtenerUsuarioActual();
+      if (usuarioActual) {
+        // Autocompletar nombres y apellidos si están disponibles
+        if (usuarioActual.nombre) {
+          setValue('nombres', usuarioActual.nombre);
+        }
+        if (usuarioActual.apellido) {
+          setValue('apellidos', usuarioActual.apellido);
+        }
+      }
+    } catch (error) {
+      console.error("Error cargando datos del usuario:", error);
+    } finally {
+      setCargandoDatosUsuario(false);
+    }
+  };
+
+  cargarDatosUsuario();
+}, [setValue]);
+
+// POR ESTO:
+useEffect(() => {
+  const cargarDatosUsuario = async () => {
+    try {
+      console.log("Cargando datos del usuario...");
+      const usuarioActual = await Almacenamiento.obtenerUsuarioActual();
+      console.log("Usuario actual obtenido:", usuarioActual);
+      
+      if (usuarioActual) {
+        // VERIFICAR Y LOGUEAR LOS CAMPOS EXISTENTES
+        console.log("Campos disponibles en usuarioActual:");
+        console.log("- nombre:", usuarioActual.nombre);
+        console.log("- apellido:", usuarioActual.apellido);
+        console.log("- email:", usuarioActual.email);
+        
+        // Autocompletar nombres y apellidos si están disponibles
+        if (usuarioActual.nombre && usuarioActual.nombre.trim() !== '') {
+          console.log("Autocompletando nombres:", usuarioActual.nombre);
+          setValue('nombres', usuarioActual.nombre);
+        } else {
+          console.log("Campo 'nombre' vacío o no disponible");
+        }
+        
+        if (usuarioActual.apellido && usuarioActual.apellido.trim() !== '') {
+          console.log("Autocompletando apellidos:", usuarioActual.apellido);
+          setValue('apellidos', usuarioActual.apellido);
+        } else {
+          console.log("Campo 'apellido' vacío o no disponible");
+        }
+      } else {
+        console.log("No se pudo obtener el usuario actual");
+      }
+    } catch (error) {
+      console.error("Error cargando datos del usuario:", error);
+    } finally {
+      setCargandoDatosUsuario(false);
+    }
+  };
+
+  // Pequeño delay para asegurar que el formulario esté listo
+  const timer = setTimeout(() => {
+    cargarDatosUsuario();
+  }, 500);
+
+  return () => clearTimeout(timer);
+}, [setValue]);
+
+  React.useEffect(() => {
+    Animated.parallel([
+      Animated.timing(animacionDesvanecer, {
+        toValue: 1,
+        duration: 1000,
+        useNativeDriver: true,
+      }),
+      Animated.timing(animacionDeslizar, {
+        toValue: 0,
+        duration: 800,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]).start();
+
+    const keyboardDidShow = Keyboard.addListener('keyboardDidShow', (e) => {
+      setTecladoVisible(true);
+      const keyboardHeight = e.endCoordinates.height;
+      const desplazamiento = -Math.min(keyboardHeight * 0.6, 150);
+      
+      Animated.timing(contenidoDesplazado, {
+        toValue: desplazamiento,
+        duration: 300,
+        useNativeDriver: true,
+        easing: Easing.out(Easing.cubic),
+      }).start();
+    });
+
+    const keyboardDidHide = Keyboard.addListener('keyboardDidHide', () => {
+      setTecladoVisible(false);
+      Animated.timing(contenidoDesplazado, {
+        toValue: 0,
+        duration: 300,
+        useNativeDriver: true,
+        easing: Easing.out(Easing.cubic),
+      }).start();
+    });
+
+    return () => {
+      keyboardDidShow.remove();
+      keyboardDidHide.remove();
+    };
+  }, []);
+
+  const animarBrilloBoton = () => {
+    Animated.sequence([
+      Animated.timing(brilloBoton, {
+        toValue: 1,
+        duration: 500,
+        useNativeDriver: true,
+      }),
+      Animated.timing(brilloBoton, {
+        toValue: 0,
+        duration: 500,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  };
+
+  const validarSoloLetras = (texto: string): string => {
+    return texto.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑ\s]/g, '');
+  };
+
+  const validarSoloNumeros = (texto: string): string => {
+    return texto.replace(/[^0-9]/g, '');
+  };
+
+  const formatearPlaca = (texto: string): string => {
+    let placaLimpia = texto.replace(/[^a-zA-Z0-9-]/g, '');
+    placaLimpia = placaLimpia.toUpperCase();
+    
+    if (placaLimpia.length > 3 && !placaLimpia.includes('-')) {
+      const letras = placaLimpia.substring(0, 3);
+      const numeros = placaLimpia.substring(3, 7);
+      return `${letras}-${numeros}`;
+    }
+    
+    return placaLimpia;
+  };
+
+  const formatearTelefono = (texto: string): string => {
+    const numeros = validarSoloNumeros(texto);
+    
+    if (numeros.startsWith('593')) {
+      const restoNumeros = numeros.substring(3, 13);
+      if (restoNumeros.length === 0) return '593';
+      if (restoNumeros.length <= 3) return `593 ${restoNumeros}`;
+      if (restoNumeros.length <= 6) return `593 ${restoNumeros.substring(0, 3)} ${restoNumeros.substring(3)}`;
+      return `593 ${restoNumeros.substring(0, 3)} ${restoNumeros.substring(3, 6)} ${restoNumeros.substring(6, 10)}`;
+    } else {
+      if (numeros.length <= 3) return `593 ${numeros}`;
+      if (numeros.length <= 6) return `593 ${numeros.substring(0, 3)} ${numeros.substring(3)}`;
+      return `593 ${numeros.substring(0, 3)} ${numeros.substring(3, 6)} ${numeros.substring(6, 10)}`;
+    }
+  };
+
+  const mostrarAnimacionExito = () => {
+    setMostrarModalExito(true);
+    escalaModal.setValue(0);
+    progresoAncho.setValue(0);
+    
+    Animated.spring(escalaModal, {
+      toValue: 1,
+      tension: 50,
+      friction: 7,
+      useNativeDriver: true,
+    }).start();
+
+    Animated.timing(progresoAncho, {
+      toValue: 1,
+      duration: 2000,
+      useNativeDriver: true,
+    }).start();
+
+    setTimeout(() => {
+      setMostrarModalExito(false);
+      router.push('/principal');
+    }, 2000);
+  };
+
+  // FUNCIÓN MEJORADA - Con validaciones de placa y teléfono únicos
+  const enviarFormulario = async (datos: DatosConductor) => {
+    if (!datos.nombres || !datos.apellidos || !datos.marcaAuto || !datos.colorAuto || !datos.placa || !datos.telefono) {
+      Alert.alert("Campos incompletos", "Por favor llena todos los campos.");
+      return;
+    }
+
+    Keyboard.dismiss();
+    setEnviando(true);
+
+    try {
+      // Usar exactamente la misma lógica que el primer código
+      const usuarioActual = await Almacenamiento.obtenerUsuarioActual();
+      if (!usuarioActual || !usuarioActual.uid) {
+        Alert.alert("Error", "Debes iniciar sesión antes de registrar un conductor.");
+        setEnviando(false);
+        return;
+      }
+
+      // Validar que la placa no exista
+      const placaExistente = await validarPlacaExistente(datos.placa.trim());
+      if (placaExistente) {
+        Alert.alert("Placa duplicada", "Ya existe un conductor registrado con esta placa.");
+        setEnviando(false);
+        return;
+      }
+
+      // Validar que el teléfono no exista
+      const telefonoExistente = await validarTelefonoExistente(datos.telefono.trim());
+      if (telefonoExistente) {
+        Alert.alert("Teléfono duplicado", "Ya existe un conductor registrado con este número de teléfono.");
+        setEnviando(false);
+        return;
+      }
+
+      // Crear el objeto conductor con la estructura EXACTA que usa Almacenamiento.guardarConductor
+      const datosConductor: any = {
+        nombres: datos.nombres.trim(),
+        apellidos: datos.apellidos.trim(),
+        marca_auto: datos.marcaAuto.trim(),
+        color_auto: datos.colorAuto.trim(),
+        placa: datos.placa.trim(),
+        telefono: datos.telefono.trim(),
+        asientos_disponibles: 4
+      };
+
+      // Usar Almacenamiento.guardarConductor que maneja toda la lógica de Firebase
+      await Almacenamiento.guardarConductor(datosConductor);
+
+      // Mostrar animación de éxito
+      mostrarAnimacionExito();
+
+    } catch (error: any) {
+      console.error("Error al registrar conductor:", error);
+      
+      // Manejar errores específicos
+      if (error.message && error.message.includes("Ya has registrado un conductor")) {
+        Alert.alert("Atención", "Ya has registrado un conductor con este usuario.");
+      } else {
+        Alert.alert("Error", "No se pudo registrar el conductor.");
+      }
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  const confirmarCancelar = () => {
+    const tieneDatos = Object.values(watch()).some(val => val && val.trim() !== '');
+    if (tieneDatos) {
+      Alert.alert(
+        '¿Descartar registro?',
+        'Tienes datos sin guardar. ¿Estás seguro de que quieres salir?',
+        [
+          { text: 'Cancelar', style: 'cancel' },
+          { text: 'Salir', style: 'destructive', onPress: () => router.back() }
+        ]
+      );
+    } else {
+      router.back();
+    }
+  };
+
+  useEffect(() => {
+    if (!watch('telefono')) {
+      setValue('telefono', '593');
+    }
+  }, []);
+
+  const dismissKeyboard = () => {
+    Keyboard.dismiss();
+  };
+
+  const brilloInterpolado = brilloBoton.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '15deg']
+  });
+
+  return (
+    <View style={styles.contenedor}>
+      <StatusBar backgroundColor="#0A1429" barStyle="light-content" />
+      
+      {/* Fondo con gradiente sofisticado */}
+      <View style={styles.fondoGradiente}>
+        <View style={styles.particula1} />
+        <View style={styles.particula2} />
+        <View style={styles.particula3} />
+      </View>
+      
+      <TouchableWithoutFeedback onPress={dismissKeyboard}>
+        <ScrollView 
+          contentContainerStyle={styles.contenedorContenido}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          bounces={false}
+        >
+          <Animated.View 
+            style={[
+              styles.contenido,
+              {
+                opacity: animacionDesvanecer,
+                transform: [
+                  { translateY: animacionDeslizar },
+                  { translateY: contenidoDesplazado }
+                ]
+              }
+            ]}
+          >
+            {/* Encabezado */}
+            <View style={styles.encabezado}>
+              <TouchableOpacity 
+                style={styles.botonVolver}
+                onPress={confirmarCancelar}
+              >
+                <ArrowLeft size={24} color="#FFFFFF" />
+              </TouchableOpacity>
+              <Text style={styles.tituloEncabezado}>Registro de Conductor</Text>
+              <View style={styles.espacioVacio} />
+            </View>
+
+            <View style={[
+              styles.tarjetaFormulario,
+              tecladoVisible && styles.tarjetaFormularioTeclado
+            ]}>
+              <View style={styles.headerTarjeta}>
+                <View style={styles.indicatorLine} />
+                <View style={styles.contenedorIconoTitulo}>
+                  <CarIcon size={32} color="#00B0FF" />
+                  <Text style={styles.titulo}>Perfil de Conductor</Text>
+                </View>
+                <View style={styles.indicatorLine} />
+              </View>
+              
+              <Text style={[
+                styles.subtitulo,
+                tecladoVisible && styles.subtituloTeclado
+              ]}>
+                Completa tu información para comenzar a compartir viajes
+              </Text>
+
+              {/* Nombres */}
+              <View style={styles.contenedorInput}>
+                <Text style={styles.etiquetaInput}>Nombres *</Text>
+                <View style={[styles.inputContainer, errors.nombres && styles.inputContainerError]}>
+                  <User size={20} color="#6B7280" style={styles.iconoInput} />
+                  <Controller
+                    control={control}
+                    name="nombres"
+                    rules={{ 
+                      required: 'Los nombres son requeridos',
+                      minLength: { value: 2, message: 'Mínimo 2 caracteres' },
+                      maxLength: { value: 80, message: 'Máximo 80 caracteres' },
+                      pattern: {
+                        value: /^[a-zA-ZáéíóúÁÉÍÓÚñÑ\s]{2,80}$/,
+                        message: 'Solo se permiten letras y espacios'
+                      }
+                    }}
+                    render={({ field: { onChange, value, onBlur } }) => (
+                      <TextInput
+                        style={styles.input}
+                        placeholder="Ej: Juan Carlos"
+                        placeholderTextColor="#6B7280"
+                        value={value}
+                        onChangeText={(text) => {
+                          const textoLimpio = validarSoloLetras(text);
+                          onChange(textoLimpio);
+                        }}
+                        onBlur={onBlur}
+                        maxLength={80}
+                        returnKeyType="next"
+                        blurOnSubmit={false}
+                      />
+                    )}
+                  />
+                  {!errors.nombres && watch('nombres') && (
+                    <View style={styles.iconoValido}>
+                      <Text style={styles.iconoValidoText}>✓</Text>
+                    </View>
+                  )}
+                </View>
+                <View style={styles.contenedorContador}>
+                  <Text style={styles.textoContador}>
+                    {watch('nombres')?.length || 0}/80
+                  </Text>
+                </View>
+                {errors.nombres && (
+                  <View style={styles.contenedorError}>
+                    <Text style={styles.textoError}>{String(errors.nombres.message)}</Text>
+                  </View>
+                )}
+              </View>
+
+              {/* Apellidos */}
+              <View style={styles.contenedorInput}>
+                <Text style={styles.etiquetaInput}>Apellidos *</Text>
+                <View style={[styles.inputContainer, errors.apellidos && styles.inputContainerError]}>
+                  <User size={20} color="#6B7280" style={styles.iconoInput} />
+                  <Controller
+                    control={control}
+                    name="apellidos"
+                    rules={{ 
+                      required: 'Los apellidos son requeridos',
+                      minLength: { value: 2, message: 'Mínimo 2 caracteres' },
+                      maxLength: { value: 80, message: 'Máximo 80 caracteres' },
+                      pattern: {
+                        value: /^[a-zA-ZáéíóúÁÉÍÓÚñÑ\s]{2,80}$/,
+                        message: 'Solo se permiten letras y espacios'
+                      }
+                    }}
+                    render={({ field: { onChange, value, onBlur } }) => (
+                      <TextInput
+                        style={styles.input}
+                        placeholder="Ej: Pérez González"
+                        placeholderTextColor="#6B7280"
+                        value={value}
+                        onChangeText={(text) => {
+                          const textoLimpio = validarSoloLetras(text);
+                          onChange(textoLimpio);
+                        }}
+                        onBlur={onBlur}
+                        maxLength={80}
+                        returnKeyType="next"
+                        blurOnSubmit={false}
+                      />
+                    )}
+                  />
+                  {!errors.apellidos && watch('apellidos') && (
+                    <View style={styles.iconoValido}>
+                      <Text style={styles.iconoValidoText}>✓</Text>
+                    </View>
+                  )}
+                </View>
+                <View style={styles.contenedorContador}>
+                  <Text style={styles.textoContador}>
+                    {watch('apellidos')?.length || 0}/80
+                  </Text>
+                </View>
+                {errors.apellidos && (
+                  <View style={styles.contenedorError}>
+                    <Text style={styles.textoError}>{String(errors.apellidos.message)}</Text>
+                  </View>
+                )}
+              </View>
+
+              {/* Marca del Auto */}
+              <View style={styles.contenedorInput}>
+                <Text style={styles.etiquetaInput}>Marca del Auto *</Text>
+                <View style={[styles.inputContainer, errors.marcaAuto && styles.inputContainerError]}>
+                  <Car size={20} color="#6B7280" style={styles.iconoInput} />
+                  <Controller
+                    control={control}
+                    name="marcaAuto"
+                    rules={{ 
+                      required: 'La marca del auto es requerida',
+                      minLength: { value: 2, message: 'Mínimo 2 caracteres' },
+                      maxLength: { value: 30, message: 'Máximo 30 caracteres' }
+                    }}
+                    render={({ field: { onChange, value, onBlur } }) => (
+                      <TextInput
+                        style={styles.input}
+                        placeholder="Ej: Toyota, Hyundai,..."
+                        placeholderTextColor="#6B7280"
+                        value={value}
+                        onChangeText={onChange}
+                        onBlur={onBlur}
+                        maxLength={30}
+                        returnKeyType="next"
+                        blurOnSubmit={false}
+                      />
+                    )}
+                  />
+                  {!errors.marcaAuto && watch('marcaAuto') && (
+                    <View style={styles.iconoValido}>
+                      <Text style={styles.iconoValidoText}>✓</Text>
+                    </View>
+                  )}
+                </View>
+                <View style={styles.contenedorContador}>
+                  <Text style={styles.textoContador}>
+                    {watch('marcaAuto')?.length || 0}/30
+                  </Text>
+                </View>
+                {errors.marcaAuto && (
+                  <View style={styles.contenedorError}>
+                    <Text style={styles.textoError}>{String(errors.marcaAuto.message)}</Text>
+                  </View>
+                )}
+              </View>
+
+              {/* Color del Auto */}
+              <View style={styles.contenedorInput}>
+                <Text style={styles.etiquetaInput}>Color del Auto *</Text>
+                <View style={[styles.inputContainer, errors.colorAuto && styles.inputContainerError]}>
+                  <Palette size={20} color="#6B7280" style={styles.iconoInput} />
+                  <Controller
+                    control={control}
+                    name="colorAuto"
+                    rules={{ 
+                      required: 'El color es requerido',
+                      minLength: { value: 3, message: 'Mínimo 3 caracteres' },
+                      maxLength: { value: 15, message: 'Máximo 15 caracteres' },
+                      pattern: {
+                        value: /^[a-zA-ZáéíóúÁÉÍÓÚñÑ\s]{3,15}$/,
+                        message: 'Solo se permiten letras'
+                      }
+                    }}
+                    render={({ field: { onChange, value, onBlur } }) => (
+                      <TextInput
+                        style={styles.input}
+                        placeholder="Ej: Blanco, Negro, Rojo..."
+                        placeholderTextColor="#6B7280"
+                        value={value}
+                        onChangeText={(text) => {
+                          const textoLimpio = validarSoloLetras(text);
+                          onChange(textoLimpio);
+                        }}
+                        onBlur={onBlur}
+                        maxLength={15}
+                        returnKeyType="next"
+                        blurOnSubmit={false}
+                      />
+                    )}
+                  />
+                  {!errors.colorAuto && watch('colorAuto') && (
+                    <View style={styles.iconoValido}>
+                      <Text style={styles.iconoValidoText}>✓</Text>
+                    </View>
+                  )}
+                </View>
+                <View style={styles.contenedorContador}>
+                  <Text style={styles.textoContador}>
+                    {watch('colorAuto')?.length || 0}/15
+                  </Text>
+                </View>
+                {errors.colorAuto && (
+                  <View style={styles.contenedorError}>
+                    <Text style={styles.textoError}>{String(errors.colorAuto.message)}</Text>
+                  </View>
+                )}
+              </View>
+
+              {/* Placa del Vehículo */}
+              <View style={styles.contenedorInput}>
+                <Text style={styles.etiquetaInput}>Placa del Vehículo *</Text>
+                
+                {/* Botón para escanear placa */}
+                <TouchableOpacity 
+                  style={styles.botonEscanearGrande}
+                  onPress={() => setMostrarEscanner(true)}
+                >
+                  <View style={styles.contenidoBotonEscanear}>
+                    <Scan size={24} color="#00B0FF" />
+                    <View style={styles.textosBotonEscanear}>
+                      <Text style={styles.textoPrincipalBoton}>Escanea tú Placa </Text>
+                      <Text style={styles.textoSecundarioBoton}>Escanea la placa de tu vehículo o de tu matricula</Text>
+                    </View>
+                    <Camera size={20} color="#00B0FF" />
+                  </View>
+                </TouchableOpacity>
+
+                <View style={[styles.inputContainer, errors.placa && styles.inputContainerError]}>
+                  <Badge size={20} color="#6B7280" style={styles.iconoInput} />
+                  <Controller
+                    control={control}
+                    name="placa"
+                    rules={{ 
+                      required: 'La placa es requerida',
+                      pattern: {
+                        value: /^[A-Z]{3}-[0-9]{3,4}$/,
+                        message: 'Formato: ABC-1234 (3 letras, guión, 3-4 números)'
+                      }
+                    }}
+                    render={({ field: { onChange, value, onBlur } }) => (
+                      <TextInput
+                        style={styles.input}
+                        placeholder="La placa se llenará aquí"
+                        placeholderTextColor="#6B7280"
+                        value={value}
+                        onChangeText={(text) => {
+                          const placaFormateada = formatearPlaca(text);
+                          onChange(placaFormateada);
+                        }}
+                        onBlur={onBlur}
+                        autoCapitalize="characters"
+                        maxLength={8}
+                        returnKeyType="next"
+                        blurOnSubmit={false}
+                        editable={false}
+                      />
+                    )}
+                  />
+                  {!errors.placa && watch('placa') && (
+                    <View style={styles.iconoValido}>
+                      <Text style={styles.iconoValidoText}>✓</Text>
+                    </View>
+                  )}
+                </View>
+                
+                <Text style={styles.textoAyuda}>
+                  Usa el escáner para llenar este campo automáticamente
+                </Text>
+                
+                {errors.placa && (
+                  <View style={styles.contenedorError}>
+                    <Text style={styles.textoError}>{String(errors.placa.message)}</Text>
+                  </View>
+                )}
+              </View>
+
+              {/* Teléfono de Contacto */}
+              <View style={styles.contenedorInput}>
+                <Text style={styles.etiquetaInput}>Teléfono de Contacto *</Text>
+                <View style={[styles.inputContainer, errors.telefono && styles.inputContainerError]}>
+                  <Phone size={20} color="#6B7280" style={styles.iconoInput} />
+                  <Controller
+                    control={control}
+                    name="telefono"
+                    rules={{ 
+                      required: 'El teléfono es requerido',
+                      validate: {
+                        longitud: (value) => {
+                          const numeros = value.replace(/\s/g, '');
+                          return numeros.length === 13 || 'Debe tener 10 dígitos después del 593';
+                        }
+                      }
+                    }}
+                    render={({ field: { onChange, value, onBlur } }) => (
+                      <TextInput
+                        style={styles.input}
+                        placeholder="593 099 123 4567"
+                        placeholderTextColor="#6B7280"
+                        value={value}
+                        onChangeText={(text) => {
+                          const telefonoFormateado = formatearTelefono(text);
+                          onChange(telefonoFormateado);
+                        }}
+                        onBlur={onBlur}
+                        keyboardType="phone-pad"
+                        maxLength={17}
+                        returnKeyType="done"
+                        onSubmitEditing={handleSubmit(enviarFormulario)}
+                      />
+                    )}
+                  />
+                  {!errors.telefono && watch('telefono')?.replace(/\s/g, '').length === 13 && (
+                    <View style={styles.iconoValido}>
+                      <Text style={styles.iconoValidoText}>✓</Text>
+                    </View>
+                  )}
+                </View>
+                <Text style={styles.textoAyuda}>
+                  Formato: 593 + 10 dígitos (ej: 593 099 123 4567)
+                </Text>
+                {errors.telefono && (
+                  <View style={styles.contenedorError}>
+                    <Text style={styles.textoError}>{String(errors.telefono.message)}</Text>
+                  </View>
+                )}
+              </View>
+
+              {/* Información Adicional */}
+              {!tecladoVisible && (
+                <View style={styles.seccionInfo}>
+                  <Text style={styles.tituloInfo}>Ventajas de ser Conductor</Text>
+                  <View style={styles.itemInfo}>
+                    <MapPin size={20} color="#00B0FF" />
+                    <Text style={styles.textoInfo}>Publica tus rutas diarias a la PUCE</Text>
+                  </View>
+                  <View style={styles.itemInfo}>
+                    <Users size={20} color="#00B0FF" />
+                    <Text style={styles.textoInfo}>Comparte costos con otros estudiantes</Text>
+                  </View>
+                  <View style={styles.itemInfo}>
+                    <Clock size={20} color="#00B0FF" />
+                    <Text style={styles.textoInfo}>Define horarios que se adapten a tu clase</Text>
+                  </View>
+                  <View style={styles.itemInfo}>
+                    <CarIcon size={20} color="#00B0FF" />
+                    <Text style={styles.textoInfo}>Gana dinero extra mientras vas a la universidad</Text>
+                  </View>
+                </View>
+              )}
+
+              {/* Botón de Envío */}
+              <Animated.View 
+                style={[
+                  styles.botonEnviar,
+                  tecladoVisible && styles.botonEnviarTeclado,
+                  {
+                    transform: [{ rotate: brilloInterpolado }]
+                  }
+                ]}
+              >
+                <TouchableOpacity 
+                  style={[
+                    styles.botonEnviarInner,
+                    (!isValid || enviando) && styles.botonEnviarDisabled
+                  ]}
+                  onPress={handleSubmit(enviarFormulario)}
+                  disabled={!isValid || enviando}
+                  activeOpacity={0.9}
+                >
+                  <CheckCircle size={20} color="#FFFFFF" />
+                  <Text style={styles.textoBotonEnviar}>
+                    {enviando ? 'Procesando...' : 'Completar Registro'}
+                  </Text>
+                </TouchableOpacity>
+              </Animated.View>
+            </View>
+          </Animated.View>
+
+          {/* Modal de Éxito */}
+          <Modal
+            visible={mostrarModalExito}
+            transparent={true}
+            animationType="fade"
+          >
+            <View style={styles.overlayModal}>
+              <Animated.View 
+                style={[
+                  styles.modalElegante,
+                  {
+                    transform: [{ scale: escalaModal }]
+                  }
+                ]}
+              >
+                <View style={styles.contenedorIconoModal}>
+                  <View style={styles.iconoExitoBackground}>
+                    <CheckCircle size={32} color="#00B0FF" />
+                  </View>
+                </View>
+                <Text style={styles.tituloModal}>¡Conductor Registrado!</Text>
+                <Text style={styles.mensajeModal}>
+                  Tu perfil de conductor ha sido creado exitosamente
+                </Text>
+                <Text style={styles.descripcionModal}>
+                  Ahora puedes comenzar a publicar tus rutas y compartir viajes con la comunidad PUCE
+                </Text>
+                <View style={styles.barraCarga}>
+                  <Animated.View 
+                    style={[
+                      styles.progresoCarga,
+                      {
+                        transform: [{
+                          scaleX: progresoAncho
+                        }]
+                      }
+                    ]} 
+                  />
+                </View>
+                <Text style={styles.textoRedireccion}>Redirigiendo al inicio...</Text>
+              </Animated.View>
+            </View>
+          </Modal>
+        </ScrollView>
+      </TouchableWithoutFeedback>
+
+      {/* Escáner de Placa con OCR.space */}
+      <EscannerPlaca
+        visible={mostrarEscanner}
+        onClose={() => {
+          setMostrarEscanner(false);
+        }}
+        onPlacaDetectada={(placa: string) => {
+          setValue('placa', placa);
+          setMostrarEscanner(false);
+        }}
+      />
+    </View>
+  );
+}
+
+// Los estilos se mantienen exactamente iguales...
 const styles = StyleSheet.create({
-  contenedor: { flex: 1, backgroundColor: "#000000" },
-  contenido: { flex: 1, padding: 20 },
+  contenedor: {
+    flex: 1,
+    backgroundColor: '#0A1429',
+  },
+  fondoGradiente: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: '#0A1429',
+    overflow: 'hidden',
+  },
+  particula1: {
+    position: 'absolute',
+    top: '10%',
+    left: '5%',
+    width: 150,
+    height: 150,
+    backgroundColor: 'rgba(0, 176, 255, 0.03)',
+    borderRadius: 75,
+  },
+  particula2: {
+    position: 'absolute',
+    bottom: '20%',
+    right: '10%',
+    width: 120,
+    height: 120,
+    backgroundColor: 'rgba(0, 176, 255, 0.02)',
+    borderRadius: 60,
+  },
+  particula3: {
+    position: 'absolute',
+    top: '50%',
+    left: '70%',
+    width: 80,
+    height: 80,
+    backgroundColor: 'rgba(0, 176, 255, 0.015)',
+    borderRadius: 40,
+  },
+  contenedorContenido: {
+    flexGrow: 1,
+  },
+  contenido: {
+    flex: 1,
+    paddingHorizontal: 24,
+    paddingTop: 60,
+    paddingBottom: 40,
+  },
+  encabezado: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 24,
+  },
+  botonVolver: {
+    padding: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    borderRadius: 8,
+  },
+  tituloEncabezado: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#FFFFFF',
+    letterSpacing: 0.5,
+  },
+  espacioVacio: {
+    width: 40,
+  },
   tarjetaFormulario: {
-    backgroundColor: "#1A1A1A",
+    backgroundColor: 'rgba(17, 25, 40, 0.95)',
     borderRadius: 20,
+    padding: 32,
+    shadowColor: '#00B0FF',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 20,
+    elevation: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.05)',
+    backdropFilter: 'blur(10px)',
+  },
+  tarjetaFormularioTeclado: {
     padding: 24,
-    borderWidth: 1,
-    borderColor: "#2A2A2A",
   },
-  contenedorIcono: { alignItems: "center", marginBottom: 20 },
-  titulo: { fontSize: 24, fontWeight: "bold", color: "#FFFFFF", textAlign: "center", marginBottom: 8 },
-  subtitulo: { fontSize: 14, color: "#90A4AE", textAlign: "center", marginBottom: 30, lineHeight: 20 },
-  contenedorInput: { marginBottom: 20 },
-  etiquetaInput: { fontSize: 14, fontWeight: "600", color: "#00B0FF", marginBottom: 8 },
-  contenedorInputInterno: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#2A2A2A",
+  headerTarjeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 20,
+  },
+  indicatorLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: 'rgba(0, 176, 255, 0.2)',
+  },
+  contenedorIconoTitulo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: 16,
+    gap: 12,
+  },
+  titulo: {
+    fontSize: 20,
+    fontWeight: '600',
+    color: '#FFFFFF',
+    letterSpacing: 0.5,
+  },
+  subtitulo: {
+    fontSize: 14,
+    color: '#6B7280',
+    textAlign: 'center',
+    marginBottom: 32,
+    lineHeight: 20,
+    letterSpacing: 0.3,
+  },
+  subtituloTeclado: {
+    fontSize: 13,
+    marginBottom: 24,
+  },
+  contenedorInput: {
+    marginBottom: 20,
+  },
+  etiquetaInput: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: '#00B0FF',
+    marginBottom: 8,
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
+  },
+  inputContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "#37474F",
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+    overflow: 'hidden',
   },
-  iconoInput: { padding: 12 },
-  input: { flex: 1, padding: 12, fontSize: 16, color: "#FFFFFF" },
-  botonEnviar: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#00B0FF",
-    padding: 16,
-    borderRadius: 12,
-    marginTop: 10,
+  inputContainerError: {
+    borderColor: '#EF4444',
   },
-  botonEnviarDeshabilitado: { opacity: 0.6 },
-  textoBotonEnviar: { color: "#000000", fontSize: 16, fontWeight: "bold" },
-
-  // Modal
-  overlayModal: { flex: 1, backgroundColor: "rgba(0, 0, 0, 0.8)", justifyContent: "center", alignItems: "center", padding: 24 },
-  modalExito: { backgroundColor: "#1A1A1A", borderRadius: 24, padding: 32, alignItems: "center", borderWidth: 1, borderColor: "#00B0FF", width: "100%", maxWidth: 320 },
-  iconoExito: { width: 80, height: 80, borderRadius: 40, backgroundColor: "#00B0FF", justifyContent: "center", alignItems: "center", marginBottom: 20 },
-  tituloExito: { fontSize: 24, fontWeight: "bold", color: "#FFFFFF", textAlign: "center", marginBottom: 12, letterSpacing: 1 },
-  mensajeExito: { fontSize: 16, color: "#FFFFFF", textAlign: "center", marginBottom: 8, lineHeight: 22, fontWeight: "600" },
-  descripcionExito: { fontSize: 14, color: "#90A4AE", textAlign: "center", marginBottom: 24, lineHeight: 20 },
-  barraCarga: { width: "100%", height: 4, backgroundColor: "#2A2A2A", borderRadius: 2, overflow: "hidden", marginBottom: 16 },
-  progresoCarga: { height: "100%", backgroundColor: "#00B0FF", borderRadius: 2, width: "100%" },
-  textoRedireccion: { fontSize: 14, color: "#90A4AE", fontStyle: "italic" },
-
-  // Sección informativa
+  iconoInput: {
+    padding: 12,
+    marginLeft: 8,
+  },
+  input: {
+    flex: 1,
+    padding: 12,
+    fontSize: 16,
+    color: '#FFFFFF',
+    fontWeight: '400',
+  },
+  iconoValido: {
+    padding: 8,
+    marginRight: 8,
+  },
+  iconoValidoText: {
+    color: '#10B981',
+    fontSize: 14,
+    fontWeight: 'bold',
+  },
+  contenedorContador: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    marginTop: 4,
+  },
+  textoContador: {
+    fontSize: 12,
+    color: '#6B7280',
+    letterSpacing: 0.3,
+  },
+  contenedorError: {
+    marginTop: 6,
+  },
+  textoError: {
+    color: '#EF4444',
+    fontSize: 12,
+    fontWeight: '500',
+    letterSpacing: 0.3,
+  },
+  textoAyuda: {
+    fontSize: 12,
+    color: '#6B7280',
+    marginTop: 4,
+    fontStyle: 'italic',
+    letterSpacing: 0.3,
+  },
   seccionInfo: {
-    backgroundColor: "rgba(0, 176, 255, 0.1)",
+    backgroundColor: 'rgba(0, 176, 255, 0.05)',
     borderRadius: 12,
-    padding: 16,
+    padding: 20,
     marginTop: 10,
     marginBottom: 20,
     borderWidth: 1,
-    borderColor: "rgba(0, 176, 255, 0.3)",
+    borderColor: 'rgba(0, 176, 255, 0.1)',
   },
-  tituloInfo: { fontSize: 16, fontWeight: "bold", color: "#00B0FF", marginBottom: 12 },
-  itemInfo: { flexDirection: "row", alignItems: "center", marginBottom: 8, gap: 12 },
-  textoInfo: { fontSize: 14, color: "#90A4AE", flex: 1 },
-
-  botonCancelar: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: "#FF5252",
-      padding: 16,
-      borderRadius: 12,
-      marginTop: 10,
-    },
-    textoBotonCancelar: {
-      color: "#FFFFFF",
-      fontSize: 16,
-      fontWeight: "bold",
-    },
-
-    modalCerrarSesion: {
-    backgroundColor: "#1A1A1A",
-    borderRadius: 24,
+  tituloInfo: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#00B0FF',
+    marginBottom: 16,
+    letterSpacing: 0.5,
+  },
+  itemInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 12,
+    gap: 12,
+  },
+  textoInfo: {
+    fontSize: 14,
+    color: '#E5E7EB',
+    flex: 1,
+    lineHeight: 20,
+    letterSpacing: 0.3,
+  },
+  botonEnviar: {
+    marginTop: 10,
+    shadowColor: '#00B0FF',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.3,
+    shadowRadius: 16,
+    elevation: 8,
+  },
+  botonEnviarTeclado: {
+    marginTop: 8,
+  },
+  botonEnviarInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#00B0FF',
+    padding: 16,
+    borderRadius: 12,
+    gap: 8,
+    minHeight: 52,
+  },
+  botonEnviarDisabled: {
+    backgroundColor: '#6B7280',
+    opacity: 0.6,
+  },
+  textoBotonEnviar: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '600',
+    letterSpacing: 0.5,
+  },
+  overlayModal: {
+    flex: 1,
+    backgroundColor: 'rgba(10, 20, 41, 0.95)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  modalElegante: {
+    backgroundColor: 'rgba(17, 25, 40, 0.98)',
+    borderRadius: 20,
     padding: 32,
-    alignItems: "center",
+    alignItems: 'center',
     borderWidth: 1,
-    borderColor: "#00B0FF",
-    width: "100%",
-    maxWidth: 320,
+    borderColor: 'rgba(0, 176, 255, 0.2)',
+    shadowColor: '#00B0FF',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.2,
+    shadowRadius: 24,
+    elevation: 12,
+    width: '100%',
+    maxWidth: 380,
+    position: 'relative',
+    backdropFilter: 'blur(20px)',
   },
-  tituloModalCerrar: {
-    fontSize: 22,
-    fontWeight: "bold",
-    color: "#FFFFFF",
-    textAlign: "center",
+  contenedorIconoModal: {
+    marginBottom: 20,
+  },
+  iconoExitoBackground: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: 'rgba(0, 176, 255, 0.1)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(0, 176, 255, 0.3)',
+  },
+  tituloModal: {
+    fontSize: 20,
+    fontWeight: '600',
+    color: '#FFFFFF',
+    textAlign: 'center',
+    marginBottom: 12,
+    letterSpacing: 0.5,
+  },
+  mensajeModal: {
+    fontSize: 15,
+    color: '#FFFFFF',
+    textAlign: 'center',
+    marginBottom: 8,
+    lineHeight: 22,
+    fontWeight: '400',
+  },
+  descripcionModal: {
+    fontSize: 13,
+    color: '#6B7280',
+    textAlign: 'center',
+    marginBottom: 24,
+    lineHeight: 18,
+  },
+  barraCarga: {
+    width: '100%',
+    height: 3,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    borderRadius: 2,
+    overflow: 'hidden',
+    marginBottom: 16,
+  },
+  progresoCarga: {
+    height: '100%',
+    backgroundColor: '#00B0FF',
+    borderRadius: 2,
+    width: '100%',
+  },
+  textoRedireccion: {
+    fontSize: 12,
+    color: '#6B7280',
+    fontStyle: 'italic',
+    letterSpacing: 0.3,
+  },
+  contenedorEscanner: {
+    flex: 1,
+    backgroundColor: '#0A1429',
+  },
+  headerEscanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: '#0A1429',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.1)',
+},
+  botonCerrar: {
+    padding: 8,
+  },
+  tituloEscanner: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
+  pasoContenido: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  iconoEscanner: {
+    marginBottom: 24,
+  },
+  tituloPaso: {
+    fontSize: 24,
+    fontWeight: '600',
+    color: '#FFFFFF',
+    textAlign: 'center',
     marginBottom: 12,
   },
-  textoModalCerrar: {
-    fontSize: 14,
-    color: "#90A4AE",
-    textAlign: "center",
-    marginBottom: 24,
-    lineHeight: 20,
-  },
-  botonesModalCerrar: {
-    flexDirection: "row",
-    gap: 12,
-    width: "100%",
-  },
-  botonModalCancelar: {
-    flex: 1,
-    padding: 14,
-    borderRadius: 12,
-    backgroundColor: "#FF5252",
-    alignItems: "center",
-  },
-  botonModalCerrar: {
-    flex: 1,
-    padding: 14,
-    borderRadius: 12,
-    backgroundColor: "#37474F",
-    alignItems: "center",
-  },
-  textoBotonModal: {
-    color: "#FFFFFF",
+  descripcionPaso: {
     fontSize: 16,
-    fontWeight: "bold",
+    color: '#6B7280',
+    textAlign: 'center',
+    marginBottom: 32,
+    lineHeight: 22,
+  },
+  listaInstrucciones: {
+    alignSelf: 'stretch',
+    marginBottom: 32,
+  },
+  itemInstruccion: {
+    fontSize: 16,
+    color: '#E5E7EB',
+    marginBottom: 8,
+  },
+  contenedorBotonesOpciones: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    width: '100%',
+    gap: 16,
+  },
+  botonOpcion: {
+    flex: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    padding: 20,
+    borderRadius: 12,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  botonCamara: {
+    borderColor: 'rgba(0, 176, 255, 0.3)',
+  },
+  botonGaleria: {
+    borderColor: 'rgba(0, 176, 255, 0.3)',
+  },
+  textoBotonOpcion: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '600',
+    marginTop: 8,
+    textAlign: 'center',
+  },
+  iconoGaleriaPlaceholder: {
+    width: 32,
+    height: 32,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  iconoGaleriaText: {
+    fontSize: 24,
+  },
+  vistaPreviaImagen: {
+    width: 200,
+    height: 150,
+    borderRadius: 8,
+    marginTop: 16,
+  },
+  iconoExito: {
+    marginBottom: 24,
+  },
+  placaResultado: {
+    backgroundColor: 'rgba(16, 185, 129, 0.1)',
+    padding: 16,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#10B981',
+    marginBottom: 24,
+  },
+  textoPlaca: {
+    color: '#10B981',
+    fontSize: 24,
+    fontWeight: 'bold',
+    letterSpacing: 2,
+  },
+  botonEscanearGrande: {
+    backgroundColor: 'rgba(0, 176, 255, 0.1)',
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 16,
+    borderWidth: 2,
+    borderColor: 'rgba(0, 176, 255, 0.3)',
+    borderStyle: 'dashed',
+  },
+  contenidoBotonEscanear: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  textosBotonEscanear: {
+    flex: 1,
+    marginHorizontal: 12,
+  },
+  textoPrincipalBoton: {
+    color: '#00B0FF',
+    fontSize: 16,
+    fontWeight: '600',
+    marginBottom: 4,
+  },
+  textoSecundarioBoton: {
+    color: '#6B7280',
+    fontSize: 12,
   },
 });

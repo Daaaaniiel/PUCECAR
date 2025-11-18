@@ -3,8 +3,10 @@ import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   signOut,
+  updateProfile
 } from "firebase/auth";
 import { ref, set } from "firebase/database";
+import { v4 as uuidv4 } from "uuid";
 import { auth, db } from "./db";
 
 // Registrar un nuevo usuario
@@ -13,13 +15,24 @@ export async function registrarUsuario(email, password) {
     const cred = await createUserWithEmailAndPassword(auth, email, password);
     const uid = cred.user.uid;
 
-    // Guarda el usuario en Realtime Database
+    // Generar ID único para empatar con el correo
+    const idVerificacion = uuidv4();
+
+    // Guardar el ID dentro del displayName
+    await updateProfile(cred.user, {
+      displayName: `verify-${idVerificacion}`
+    });
+
+    // Guardar usuario en Realtime Database
     await set(ref(db, `usuarios/${uid}`), {
       email,
       fecha_registro: new Date().toISOString(),
+      idVerificacion
     });
 
-    return uid;
+    // Devolver info necesaria
+    return { uid, idVerificacion };
+
   } catch (error) {
     console.error("Error al registrar usuario:", error);
     throw error;

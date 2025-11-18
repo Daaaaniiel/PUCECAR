@@ -1,36 +1,49 @@
+// app/login.tsx
 import { useRouter } from 'expo-router';
 import { signInWithEmailAndPassword } from 'firebase/auth';
 import { AlertTriangle, Eye, EyeClosed, X } from 'lucide-react-native';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import {
   Animated,
+  Dimensions,
   Easing,
   Image,
+  Keyboard,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
+  TouchableWithoutFeedback,
   View
 } from 'react-native';
 import { auth } from '../firebase/db';
 import { Almacenamiento } from '../utils/almacenamiento';
 
+const { height: screenHeight } = Dimensions.get('window');
+
 export default function PantallaLogin() {
   const router = useRouter();
-  const { control, handleSubmit } = useForm();
+  const { control, handleSubmit, formState: { isValid, isSubmitting } } = useForm({ mode: 'onChange' });
   const [mostrarContraseña, setMostrarContraseña] = useState(false);
   const [animacionDesvanecer] = useState(new Animated.Value(0));
   const [animacionDeslizar] = useState(new Animated.Value(50));
+  const [mostrarModalRegistro, setMostrarModalRegistro] = useState(false);
   const [mostrarModalError, setMostrarModalError] = useState(false);
   const [mensajeError, setMensajeError] = useState('');
   const [escalaModal] = useState(new Animated.Value(0));
-  const [cargando, setCargando] = useState(false);
+  const [contenidoDesplazado] = useState(new Animated.Value(0));
+  const [tecladoVisible, setTecladoVisible] = useState(false);
+  const [escalaLogo] = useState(new Animated.Value(1));
+  const [opacidadHeader] = useState(new Animated.Value(1));
+  const [brilloBoton] = useState(new Animated.Value(0));
 
-
-  React.useEffect(() => {
+  useEffect(() => {
     Animated.parallel([
       Animated.timing(animacionDesvanecer, {
         toValue: 1,
@@ -44,7 +57,74 @@ export default function PantallaLogin() {
         useNativeDriver: true,
       }),
     ]).start();
+
+    const keyboardDidShow = Keyboard.addListener('keyboardDidShow', (e) => {
+      setTecladoVisible(true);
+      const keyboardHeight = (e as any).endCoordinates?.height || 300;
+      const desplazamiento = -Math.min(keyboardHeight * 0.6, 150);
+
+      Animated.parallel([
+        Animated.timing(contenidoDesplazado, {
+          toValue: desplazamiento,
+          duration: 300,
+          useNativeDriver: true,
+          easing: Easing.out(Easing.cubic),
+        }),
+        Animated.timing(escalaLogo, {
+          toValue: 0.8,
+          duration: 300,
+          useNativeDriver: true,
+        }),
+        Animated.timing(opacidadHeader, {
+          toValue: 0.9,
+          duration: 300,
+          useNativeDriver: true,
+        })
+      ]).start();
+    });
+
+    const keyboardDidHide = Keyboard.addListener('keyboardDidHide', () => {
+      setTecladoVisible(false);
+      Animated.parallel([
+        Animated.timing(contenidoDesplazado, {
+          toValue: 0,
+          duration: 300,
+          useNativeDriver: true,
+          easing: Easing.out(Easing.cubic),
+        }),
+        Animated.timing(escalaLogo, {
+          toValue: 1,
+          duration: 300,
+          useNativeDriver: true,
+        }),
+        Animated.timing(opacidadHeader, {
+          toValue: 1,
+          duration: 300,
+          useNativeDriver: true,
+        })
+      ]).start();
+    });
+
+    return () => {
+      keyboardDidShow.remove();
+      keyboardDidHide.remove();
+    };
   }, []);
+
+  const animarBrilloBoton = () => {
+    Animated.sequence([
+      Animated.timing(brilloBoton, {
+        toValue: 1,
+        duration: 500,
+        useNativeDriver: true,
+      }),
+      Animated.timing(brilloBoton, {
+        toValue: 0,
+        duration: 500,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  };
 
   const animarModal = () => {
     escalaModal.setValue(0);
@@ -56,426 +136,430 @@ export default function PantallaLogin() {
     }).start();
   };
 
-  // Función de login con Firebase Auth
+  const brilloInterpolado = brilloBoton.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '8deg']
+  });
+
+  // Manejo de login. Mantiene validaciones y verificación de email de la V1
   const manejarLogin = async (datos: any) => {
-      if (cargando) return; // evita múltiples envíos
-      setCargando(true);
-      setMensajeError("");
+    // react-hook-form marcará isSubmitting automáticamente porque devolvemos una Promise
+    try {
+      // validación local de dominio institucional
+      const email = (datos.email ?? '').trim();
+      const password = (datos.password ?? '').trim();
 
-      try {
-        const { email, password } = datos;
-
-        // Validar dominio institucional
-        if (!email.endsWith("@puce.edu.ec")) {
-          setMensajeError("Solo se permiten correos @puce.edu.ec");
-          setMostrarModalError(true);
-          animarModal();
-          return;
-        }
-
-        const credencial = await signInWithEmailAndPassword(auth, email, password);
-        const usuario = credencial.user;
-
-        // Guardar usuario localmente
-       await Almacenamiento.guardarUsuarioActual({
-          uid: usuario.uid,
-          email: usuario.email ?? "",
-          nombres: "",
-          apellidos: "",
-        });
-
-        // Redirigir a la pantalla principal
-        router.push("/principal");
-
-      } catch (error: any) {
-        let mensaje = "Error al iniciar sesión. Inténtalo nuevamente.";
-        if (error.code === "auth/user-not-found") mensaje = "Usuario no encontrado.";
-        else if (error.code === "auth/wrong-password") mensaje = "Contraseña incorrecta.";
-        else if (error.code === "auth/invalid-email") mensaje = "Correo inválido.";
-        else if (error.code === "auth/too-many-requests") mensaje = "Demasiados intentos fallidos. Inténtalo más tarde.";
-        else if (error.code === "auth/network-request-failed") mensaje = "Error de conexión. Revisa tu red.";
-
-        setMensajeError(mensaje);
+      if (!email.endsWith('@puce.edu.ec')) {
+        setMensajeError('Solo se permiten correos @puce.edu.ec');
         setMostrarModalError(true);
         animarModal();
-      } finally {
-        setCargando(false);
+        return;
       }
-    };
 
+      animarBrilloBoton();
+      Keyboard.dismiss();
 
-  const cerrarModalError = () => setMostrarModalError(false);
+      // iniciar autenticación
+      const credencial = await signInWithEmailAndPassword(auth, email, password);
+      const usuario = credencial.user;
+
+      if (!usuario.emailVerified) {
+        // forzar signOut por seguridad si no está verificado
+        try { await auth.signOut(); } catch (e) { /* silent */ }
+
+        setMensajeError('Debes verificar tu correo antes de iniciar sesión. Revisa tu bandeja de entrada.');
+        setMostrarModalError(true);
+        animarModal();
+        return;
+      }
+
+      // Guardar usuario localmente. Nombres/apellidos se rellenan como '' para cumplir interfaz.
+      await Almacenamiento.guardarUsuarioActual({
+        uid: usuario.uid,
+        email: usuario.email ?? '',
+        nombres: '',
+        apellidos: '',
+      });
+
+      // Redirigir al principal
+      router.push('/principal');
+
+    } catch (err: any) {
+      // No mostramos el error crudo al usuario. Mapeamos códigos conocidos.
+      let mensaje = 'Error al iniciar sesión. Inténtalo nuevamente.';
+      if (err?.code === 'auth/user-not-found') mensaje = 'Usuario no encontrado.';
+      else if (err?.code === 'auth/wrong-password') mensaje = 'Contraseña incorrecta.';
+      else if (err?.code === 'auth/invalid-email') mensaje = 'Correo inválido.';
+      else if (err?.code === 'auth/too-many-requests') mensaje = 'Demasiados intentos fallidos. Inténtalo más tarde.';
+      else if (err?.code === 'auth/network-request-failed') mensaje = 'Error de conexión. Revisa tu red.';
+
+      setMensajeError(mensaje);
+      setMostrarModalError(true);
+      animarModal();
+    }
+  };
+
+  const irARegistro = () => {
+    setMostrarModalRegistro(false);
+    router.push('/registro');
+  };
+
+  const cerrarModalError = () => {
+    setMostrarModalError(false);
+  };
+
+  const dismissKeyboard = () => {
+    Keyboard.dismiss();
+  };
 
   return (
-    <ScrollView style={styles.contenedor} contentContainerStyle={styles.contenedorContenido}>
-      <View style={styles.fondo} />
-      <Animated.View 
-        style={[styles.contenido, { opacity: animacionDesvanecer, transform: [{ translateY: animacionDeslizar }] }]}
-      >
-        <View style={styles.encabezado}>
-          <View style={styles.contenedorLogo}>
-            <Image source={require('../assets/images/logopucecar.png')} style={styles.logo} resizeMode="contain"/>
-          </View>
-          <Text style={styles.textoBienvenida}>Bienvenido de vuelta</Text>
+    <TouchableWithoutFeedback onPress={dismissKeyboard}>
+      <View style={styles.contenedor}>
+        <StatusBar backgroundColor="#0A1429" barStyle="light-content" />
+
+        <View style={styles.fondoGradiente}>
+          <View style={styles.particula1} />
+          <View style={styles.particula2} />
+          <View style={styles.particula3} />
         </View>
 
-        <View style={styles.tarjetaFormulario}>
-          <Text style={styles.tituloFormulario}>Iniciar Sesión</Text>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={{ flex: 1 }}
+        >
+          <ScrollView
+            contentContainerStyle={styles.contenedorContenido}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            bounces={false}
+          >
+            <Animated.View
+              style={[
+                styles.contenido,
+                {
+                  opacity: animacionDesvanecer,
+                  transform: [
+                    { translateY: animacionDeslizar },
+                    { translateY: contenidoDesplazado }
+                  ]
+                }
+              ]}
+            >
+              <Animated.View
+                style={[
+                  styles.encabezado,
+                  {
+                    opacity: opacidadHeader,
+                    transform: [{ scale: escalaLogo }]
+                  }
+                ]}
+              >
+                <View style={styles.contenedorLogo}>
+                  <View style={styles.logoContainer}>
+                    <Image
+                      source={require('../assets/images/logopucecar.png')}
+                      style={styles.logo}
+                      resizeMode="contain"
+                    />
+                  </View>
+                  <View style={styles.badgeInstitucional}>
+                    <Text style={styles.badgeText}>PUCE</Text>
+                  </View>
+                </View>
+                <Text style={styles.textoBienvenida}>Bienvenido de Vuelta</Text>
+                <Text style={styles.subtituloBienvenida}>Sistema de Gestión Vehicular</Text>
+              </Animated.View>
 
-          {/* Email */}
-          <Controller
-            control={control}
-            name="email"
-            rules={{ required: 'El correo es requerido' }}
-            render={({ field: { onChange, value }, fieldState: { error } }) => (
-              <View style={styles.contenedorInput}>
-                <Text style={styles.etiquetaInput}>Correo Institucional</Text>
-                <TextInput
-                  style={[styles.input, error && styles.inputError]}
-                  placeholder="usuario@puce.edu.ec"
-                  placeholderTextColor="#90A4AE"
-                  value={value}
-                  onChangeText={onChange}
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                />
-                {error && <Text style={styles.textoError}>{error.message}</Text>}
-              </View>
-            )}
-          />
+              <View style={[styles.tarjetaFormulario, tecladoVisible && styles.tarjetaFormularioTeclado]}>
+                <View style={styles.headerTarjeta}>
+                  <View style={styles.indicatorLine} />
+                  <Text style={styles.tituloFormulario}>Iniciar Sesión</Text>
+                  <View style={styles.indicatorLine} />
+                </View>
 
-          {/* Password */}
-          <Controller
-            control={control}
-            name="password"
-            rules={{ required: 'La contraseña es requerida' }}
-            render={({ field: { onChange, value }, fieldState: { error } }) => (
-              <View style={styles.contenedorInput}>
-                <Text style={styles.etiquetaInput}>Contraseña</Text>
-                <View style={styles.contenedorContraseña}>
-                  <TextInput
-                    style={[styles.input, styles.inputContraseña, error && styles.inputError]}
-                    placeholder="••••••••"
-                    placeholderTextColor="#90A4AE"
-                    value={value}
-                    onChangeText={onChange}
-                    secureTextEntry={!mostrarContraseña}
+                <View style={styles.contenedorInputs}>
+                  <Controller
+                    control={control}
+                    name="email"
+                    rules={{
+                      required: 'El correo es requerido',
+                      pattern: {
+                        value: /^[a-zA-Z]+@puce\.edu\.ec$/,
+                        message: 'Solo correos @puce.edu.ec sin números'
+                      }
+                    }}
+                    render={({ field: { onChange, value, onBlur }, fieldState: { error } }) => (
+                      <View style={styles.contenedorInput}>
+                        <Text style={styles.etiquetaInput}>Correo Institucional</Text>
+                        <View style={[styles.inputContainer, error && styles.inputContainerError]}>
+                          <TextInput
+                            style={styles.input}
+                            placeholder="usuario@puce.edu.ec"
+                            placeholderTextColor="#6B7280"
+                            value={value}
+                            onChangeText={onChange}
+                            onBlur={onBlur}
+                            keyboardType="email-address"
+                            autoCapitalize="none"
+                            returnKeyType="next"
+                            blurOnSubmit={false}
+                          />
+                          {!error && value && (
+                            <View style={styles.iconoValido}>
+                              <Text style={styles.iconoValidoText}>✓</Text>
+                            </View>
+                          )}
+                        </View>
+                        {error && (
+                          <View style={styles.contenedorError}>
+                            <Text style={styles.textoError}>{String(error.message)}</Text>
+                          </View>
+                        )}
+                      </View>
+                    )}
                   />
-                  <TouchableOpacity style={styles.botonOjo} onPress={() => setMostrarContraseña(!mostrarContraseña)}>
-                    {mostrarContraseña ? <Eye color="#bdbdbd" strokeWidth={1.5} /> : <EyeClosed color="#bdbdbd" strokeWidth={1.5} />}
+
+                  <Controller
+                    control={control}
+                    name="password"
+                    rules={{ required: 'La contraseña es requerida' }}
+                    render={({ field: { onChange, value, onBlur }, fieldState: { error } }) => (
+                      <View style={styles.contenedorInput}>
+                        <Text style={styles.etiquetaInput}>Contraseña</Text>
+                        <View style={[styles.inputContainer, error && styles.inputContainerError]}>
+                          <TextInput
+                            style={[styles.input, styles.inputContraseña]}
+                            placeholder="••••••••"
+                            placeholderTextColor="#6B7280"
+                            value={value}
+                            onChangeText={onChange}
+                            onBlur={onBlur}
+                            secureTextEntry={!mostrarContraseña}
+                            returnKeyType="done"
+                            onSubmitEditing={handleSubmit(manejarLogin)}
+                          />
+                          <TouchableOpacity
+                            style={styles.botonOjo}
+                            onPress={() => setMostrarContraseña(!mostrarContraseña)}
+                          >
+                            {mostrarContraseña ? (
+                              <Eye color="#00B0FF" size={20} strokeWidth={1.5} />
+                            ) : (
+                              <EyeClosed color="#6B7280" size={20} strokeWidth={1.5} />
+                            )}
+                          </TouchableOpacity>
+                        </View>
+                        {error && (
+                          <View style={styles.contenedorError}>
+                            <Text style={styles.textoError}>{String(error.message)}</Text>
+                          </View>
+                        )}
+                      </View>
+                    )}
+                  />
+                </View>
+
+                <Animated.View
+                  style={[
+                    styles.botonLogin,
+                    tecladoVisible && styles.botonLoginTeclado,
+                    {
+                      transform: [{ rotate: brilloInterpolado }]
+                    }
+                  ]}
+                >
+                  <TouchableOpacity
+                    style={[
+                      styles.botonLoginInner,
+                      (!isValid || isSubmitting) && styles.botonLoginDisabled
+                    ]}
+                    onPress={handleSubmit(manejarLogin)}
+                    disabled={!isValid || isSubmitting}
+                    activeOpacity={0.9}
+                  >
+                    <Text style={styles.textoBotonLogin}>
+                      {isSubmitting ? 'Iniciando Sesión...' : 'Ingresar'}
+                    </Text>
+                  </TouchableOpacity>
+                </Animated.View>
+
+                <View style={[styles.seccionRegistro, tecladoVisible && styles.seccionRegistroTeclado]}>
+                  <View style={styles.divisor}>
+                    <View style={styles.lineaDivisor} />
+                    <Text style={styles.textoDivisor}>¿Nuevo en PUCE CAR?</Text>
+                    <View style={styles.lineaDivisor} />
+                  </View>
+                  <TouchableOpacity
+                    style={styles.botonRegistro}
+                    onPress={() => router.push('/registro')}
+                  >
+                    <Text style={styles.textoBotonRegistro}>Crear Cuenta</Text>
                   </TouchableOpacity>
                 </View>
-                {error && <Text style={styles.textoError}>{error.message}</Text>}
               </View>
-            )}
-          />
 
-          <TouchableOpacity
-            style={[styles.botonLogin, cargando && { opacity: 0.6 }]}
-            onPress={handleSubmit(manejarLogin)}
-            activeOpacity={0.9}
-            disabled={cargando}
-          >
-            <Text style={styles.textoBotonLogin}>
-              {cargando ? "Entrando..." : "Iniciar Sesión"}
-            </Text>
-          </TouchableOpacity>
+              <Animated.View style={[styles.piePagina, { opacity: opacidadHeader }]}>
+                <Text style={styles.textoPiePagina}>Universidad Católica del Ecuador</Text>
+                <Text style={styles.subtextoPiePagina}>Sistema Seguro • 2025</Text>
+              </Animated.View>
+            </Animated.View>
+          </ScrollView>
+        </KeyboardAvoidingView>
 
-          <TouchableOpacity style={styles.enlaceRegistro} onPress={() => router.push('/registro')}>
-            <Text style={styles.textoEnlaceRegistro}>¿No tienes cuenta? <Text style={styles.textoEnlaceRegistroNegrita}>Crear cuenta</Text></Text>
-          </TouchableOpacity>
-        </View>
+        {/* Modal de Registro sugerido */}
+        <Modal
+          visible={mostrarModalRegistro}
+          transparent={true}
+          animationType="fade"
+          onRequestClose={() => setMostrarModalRegistro(false)}
+        >
+          <View style={styles.overlayModal}>
+            <Animated.View style={[styles.modalElegante, { transform: [{ scale: escalaModal }] }]}>
+              <TouchableOpacity style={styles.botonCerrarModal} onPress={() => setMostrarModalRegistro(false)}>
+                <X size={20} color="#6B7280" />
+              </TouchableOpacity>
 
-        <View style={styles.piePagina}>
-          <Text style={styles.textoPiePagina}>Sistema de Gestión Vehicular</Text>
-        </View>
-      </Animated.View>
+              <View style={styles.contenedorIconoModal}>
+                <Text style={{ fontSize: 28, color: '#00B0FF' }}>+</Text>
+              </View>
 
-      {/* Modal de error */}
-      <Modal visible={mostrarModalError} transparent={true} animationType="fade">
-        <View style={styles.overlayModal}>
-          <Animated.View style={[styles.modalElegante, { transform: [{ scale: escalaModal }] }]}>
-            <TouchableOpacity style={styles.botonCerrarModal} onPress={cerrarModalError}><X size={24} color="#90A4AE" /></TouchableOpacity>
-            <View style={[styles.contenedorIconoModal, styles.contenedorIconoError]}>
-              <AlertTriangle size={32} color="#FF5252" />
-            </View>
-            <Text style={styles.tituloModal}>Error de Acceso</Text>
-            <Text style={styles.mensajeModal}>{mensajeError}</Text>
-            <Text style={styles.descripcionModal}>Por favor verifica tus credenciales e intenta nuevamente</Text>
-            <TouchableOpacity style={styles.botonPrincipalModalEntendido} onPress={cerrarModalError}>
-              <Text style={styles.textoBotonEntendido}>Entendido</Text>
-            </TouchableOpacity>
-          </Animated.View>
-        </View>
-      </Modal>
-    </ScrollView>
+              <Text style={styles.tituloModal}>¡Únete a PUCE CAR!</Text>
+
+              <Text style={styles.mensajeModal}>
+                {mensajeError}. ¿Te gustaría crear una cuenta ahora?
+              </Text>
+
+              <Text style={styles.descripcionModal}>
+                Regístrate en segundos y comienza a disfrutar de viajes compartidos con la comunidad PUCE
+              </Text>
+
+              <View style={styles.contenedorBotonesModal}>
+                <TouchableOpacity style={styles.botonSecundarioModal} onPress={() => setMostrarModalRegistro(false)}>
+                  <Text style={styles.textoBotonSecundario}>Quizás luego</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity style={styles.botonPrincipalModal} onPress={irARegistro}>
+                  <Text style={styles.textoBotonPrincipal}>Crear Cuenta</Text>
+                </TouchableOpacity>
+              </View>
+            </Animated.View>
+          </View>
+        </Modal>
+
+        {/* Modal de Error */}
+        <Modal
+          visible={mostrarModalError}
+          transparent={true}
+          animationType="fade"
+          onRequestClose={cerrarModalError}
+        >
+          <View style={styles.overlayModal}>
+            <Animated.View style={[styles.modalElegante, styles.modalError, { transform: [{ scale: escalaModal }] }]}>
+              <TouchableOpacity style={styles.botonCerrarModal} onPress={cerrarModalError}>
+                <X size={20} color="#6B7280" />
+              </TouchableOpacity>
+
+              <View style={[styles.contenedorIconoModal, styles.contenedorIconoError]}>
+                <AlertTriangle size={32} color="#EF4444" />
+              </View>
+
+              <Text style={styles.tituloModal}>Error de Acceso</Text>
+
+              <Text style={styles.mensajeModal}>
+                {mensajeError}
+              </Text>
+
+              <Text style={styles.descripcionModal}>
+                Por favor verifica tus credenciales e intenta nuevamente
+              </Text>
+
+              <TouchableOpacity style={styles.botonPrincipalModal} onPress={cerrarModalError}>
+                <Text style={styles.textoBotonEntendido}>Entendido</Text>
+              </TouchableOpacity>
+            </Animated.View>
+          </View>
+        </Modal>
+      </View>
+    </TouchableWithoutFeedback>
   );
 }
 
+// --- Styles (copiados/ajustados de la versión 2) ---
 const styles = StyleSheet.create({
-  contenedor: {
-    flex: 1,
-    backgroundColor: '#000000ff',
-  },
-  contenedorContenido: {
-    flexGrow: 1,
-  },
-  fondo: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: '#000000ff',
-  },
-  contenido: {
-    flex: 1,
-    paddingHorizontal: 24,
-    paddingTop: 60,
-    paddingBottom: 40,
-  },
-  encabezado: {
-    alignItems: 'center',
-    marginBottom: 15,
-  },
-  contenedorLogo: {
-    alignItems: 'center',
-    marginBottom: 0,
-  },
-  logo: {
-    width: 160,
-    height: 160,
-  },
-  textoBienvenida: {
-    fontSize: 18,
-    color: '#90A4AE',
-    letterSpacing: 1,
-  },
+  contenedor: { flex: 1, backgroundColor: '#0A1429' },
+  fondoGradiente: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#0A1429', overflow: 'hidden' },
+  particula1: { position: 'absolute', top: '20%', left: '10%', width: 200, height: 200, backgroundColor: 'rgba(0, 176, 255, 0.03)', borderRadius: 100 },
+  particula2: { position: 'absolute', bottom: '30%', right: '15%', width: 150, height: 150, backgroundColor: 'rgba(0, 176, 255, 0.02)', borderRadius: 75 },
+  particula3: { position: 'absolute', top: '60%', left: '60%', width: 100, height: 100, backgroundColor: 'rgba(0, 176, 255, 0.015)', borderRadius: 50 },
+  contenedorContenido: { flexGrow: 1, justifyContent: 'center', minHeight: screenHeight },
+  contenido: { flex: 1, paddingHorizontal: 24, paddingTop: 20, paddingBottom: 40, justifyContent: 'center' },
+  encabezado: { alignItems: 'center', marginBottom: 30 },
+  contenedorLogo: { alignItems: 'center', marginBottom: 16 },
+  logoContainer: { padding: 8, marginBottom: 12 },
+  logo: { width: 120, height: 120 },
+  badgeInstitucional: { backgroundColor: 'rgba(0, 176, 255, 0.1)', paddingHorizontal: 16, paddingVertical: 6, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(0, 176, 255, 0.3)' },
+  badgeText: { color: '#00B0FF', fontSize: 12, fontWeight: '600', letterSpacing: 1 },
+  textoBienvenida: { fontSize: 22, fontWeight: '300', color: '#FFFFFF', letterSpacing: 0.5, marginBottom: 4 },
+  subtituloBienvenida: { fontSize: 14, color: '#6B7280', letterSpacing: 1 },
   tarjetaFormulario: {
-    backgroundColor: '#1A1A1A',
-    borderRadius: 24,
+    backgroundColor: 'rgba(17, 25, 40, 0.95)',
+    borderRadius: 20,
     padding: 32,
     shadowColor: '#00B0FF',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.2,
-    shadowRadius: 24,
-    elevation: 8,
-    borderWidth: 1,
-    borderColor: '#2A2A2A',
-  },
-  tituloFormulario: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: '#FFFFFF',
-    textAlign: 'center',
-    marginBottom: 32,
-    letterSpacing: 1,
-  },
-  contenedorInput: {
-    marginBottom: 24,
-  },
-  etiquetaInput: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#00B0FF',
-    marginBottom: 8,
-    letterSpacing: 0.5,
-  },
-  input: {
-    backgroundColor: '#2A2A2A',
-    padding: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#37474F',
-    fontSize: 16,
-    color: '#FFFFFF',
-  },
-  inputError: {
-    borderColor: '#FF5252',
-  },
-  contenedorContraseña: {
-    position: 'relative',
-  },
-  inputContraseña: {
-    paddingRight: 50,
-  },
-  botonOjo: {
-    position: 'absolute',
-    right: 16,
-    top: 16,
-    padding: 4,
-  },
-  textoError: {
-    color: '#FF5252',
-    fontSize: 12,
-    marginTop: 6,
-    fontWeight: '500',
-  },
-  botonLogin: {
-    backgroundColor: '#00B0FF',
-    padding: 11,
-    borderRadius: 20,
-    alignItems: 'center',
-    marginTop: 16,
-    marginBottom: 24,
-    shadowColor: '#00B0FF',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4,
-    shadowRadius: 12,
-    elevation: 6,
+    shadowOpacity: 0.1,
+    shadowRadius: 20,
+    elevation: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.05)',
+    marginVertical: 10,
   },
-  textoBotonLogin: {
-    color: '#ffffffff',
-    fontSize: 18,
-    fontWeight: 'bold',
-    letterSpacing: 1,
-  },
- enlaceRegistro: {
-  alignItems: 'center',     
-  justifyContent: 'center', 
-  paddingVertical: 10,
-},
-textoEnlaceRegistro: {
-  color: '#90A4AE',
-  fontSize: 16,
-  textAlign: 'center',    
-},
-textoEnlaceRegistroNegrita: {
-  color: '#00B0FF',
-  fontWeight: 'bold',
-},
-piePagina: {
-  alignItems: 'center',
-  marginTop: 40,
-},
+  tarjetaFormularioTeclado: { marginTop: 10, marginBottom: 10, padding: 24 },
+  headerTarjeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginBottom: 32 },
+  indicatorLine: { flex: 1, height: 1, backgroundColor: 'rgba(0, 176, 255, 0.2)' },
+  tituloFormulario: { fontSize: 20, fontWeight: '600', color: '#FFFFFF', textAlign: 'center', marginHorizontal: 16, letterSpacing: 1 },
+  contenedorInputs: { marginBottom: 24 },
+  contenedorInput: { marginBottom: 20 },
+  etiquetaInput: { fontSize: 13, fontWeight: '500', color: '#00B0FF', marginBottom: 8, letterSpacing: 0.5, textTransform: 'uppercase' },
+  inputContainer: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: 12, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)', overflow: 'hidden' },
+  inputContainerError: { borderColor: '#EF4444' },
+  input: { flex: 1, padding: 16, fontSize: 16, color: '#FFFFFF', fontWeight: '400' },
+  inputContraseña: { paddingRight: 50 },
+  botonOjo: { padding: 12, position: 'absolute', right: 0 },
+  iconoValido: { padding: 8, marginRight: 8 },
+  iconoValidoText: { color: '#10B981', fontSize: 14, fontWeight: 'bold' },
+  contenedorError: { marginTop: 6 },
+  textoError: { color: '#EF4444', fontSize: 12, fontWeight: '500', letterSpacing: 0.3 },
+  botonLogin: { marginBottom: 24, shadowColor: '#00B0FF', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.3, shadowRadius: 16, elevation: 8 },
+  botonLoginTeclado: { marginBottom: 20 },
+  botonLoginInner: { backgroundColor: '#00B0FF', padding: 16, borderRadius: 12, alignItems: 'center', minHeight: 52, justifyContent: 'center' },
+  botonLoginDisabled: { backgroundColor: '#6B7280', opacity: 0.6 },
+  textoBotonLogin: { color: '#FFFFFF', fontSize: 16, fontWeight: '600', letterSpacing: 0.5 },
+  seccionRegistro: { alignItems: 'center' },
+  seccionRegistroTeclado: { marginTop: 8 },
+  divisor: { flexDirection: 'row', alignItems: 'center', marginBottom: 20, width: '100%' },
+  lineaDivisor: { flex: 1, height: 1, backgroundColor: 'rgba(255,255,255,0.1)' },
+  textoDivisor: { color: '#6B7280', fontSize: 12, fontWeight: '500', marginHorizontal: 12, textTransform: 'uppercase', letterSpacing: 0.5 },
+  botonRegistro: { borderWidth: 1, borderColor: 'rgba(0,176,255,0.3)', paddingHorizontal: 24, paddingVertical: 12, borderRadius: 12, backgroundColor: 'rgba(0,176,255,0.05)' },
+  textoBotonRegistro: { color: '#00B0FF', fontSize: 14, fontWeight: '500', letterSpacing: 0.5 },
+  piePagina: { alignItems: 'center', marginTop: 32 },
+  textoPiePagina: { color: '#6B7280', fontSize: 12, letterSpacing: 0.5, marginBottom: 4 },
+  subtextoPiePagina: { color: '#4B5563', fontSize: 10, letterSpacing: 0.5 },
 
-textoPiePagina: {
-  color: '#546E7A',
-  fontSize: 14,
-  letterSpacing: 0.5,
-},
-
-
-overlayModal: {
-  flex: 1,
-  backgroundColor: 'rgba(0, 0, 0, 0.8)',
-  justifyContent: 'center',
-  alignItems: 'center',
-  padding: 24,
-},
-modalElegante: {
-  backgroundColor: '#1A1A1A',
-  borderRadius: 24,
-  padding: 32,
-  alignItems: 'center',
-  borderWidth: 1,
-  borderColor: '#00B0FF',
-  shadowColor: '#00B0FF',
-  shadowOffset: { width: 0, height: 8 },
-  shadowOpacity: 0.3,
-  shadowRadius: 24,
-  elevation: 12,
-  width: '100%',
-  maxWidth: 380,
-  position: 'relative',
-},
-botonCerrarModal: {
-  position: 'absolute',
-  top: 16,
-  right: 16,
-  padding: 8,
-  zIndex: 1,
-},
-contenedorIconoModal: {
-  width: 80,
-  height: 80,
-  borderRadius: 40,
-  backgroundColor: 'rgba(0, 176, 255, 0.1)',
-  justifyContent: 'center',
-  alignItems: 'center',
-  marginBottom: 20,
-},
-contenedorIconoError: {
-  backgroundColor: 'rgba(255, 82, 82, 0.1)',
-},
-iconoError: {
-  fontSize: 32,
-},
-tituloModal: {
-  fontSize: 24,
-  fontWeight: 'bold',
-  color: '#FFFFFF',
-  textAlign: 'center',
-  marginBottom: 12,
-  letterSpacing: 1,
-},
-
-mensajeModal: {
-  fontSize: 16,
-  color: '#FFFFFF',
-  textAlign: 'center',
-  marginBottom: 8,
-  lineHeight: 22,
-  fontWeight: '600',
-},
-descripcionModal: {
-  fontSize: 14,
-  color: '#90A4AE',
-  textAlign: 'center',
-  marginBottom: 24,
-  lineHeight: 20,
-},
-contenedorBotonesModal: {
-  flexDirection: 'row',
-  gap: 12,
-  width: '100%',
-},
-botonPrincipalModal: {
-  flex: 1,
-  backgroundColor: '#00B0FF',
-  padding: 16,
-  borderRadius: 12,
-  alignItems: 'center',
-  justifyContent: 'center'
-},
-
-botonPrincipalModalEntendido: {
-
-  backgroundColor: '#00B0FF',
-  padding: 16,
-  borderRadius: 12,
-  alignItems: 'center',
-},
-botonSecundarioModal: {
-  flex: 1,
-  backgroundColor: '#2A2A2A',
-  padding: 16,
-  borderRadius: 12,
-  alignItems: 'center',
-  borderWidth: 1,
-  borderColor: '#37474F',
-},
-
-textoBotonPrincipal: {
-  color: '#000000',
-  fontSize: 16,
-  fontWeight: 'bold',
-  alignItems: 'center',
-  textAlign: 'center',
-},
-
-textoBotonSecundario: {
-  color: '#90A4AE',
-  fontSize: 16,
-  fontWeight: '600',
-  alignItems: 'center',
-  textAlign: 'center',
-},
-
-textoBotonEntendido: {
-  color: '#ffffffff',  
-  fontSize: 16,
-  fontWeight: 'bold',
-},
-
+  // Modales
+  overlayModal: { flex: 1, backgroundColor: 'rgba(10, 20, 41, 0.95)', justifyContent: 'center', alignItems: 'center', padding: 24 },
+  modalElegante: { backgroundColor: 'rgba(17,25,40,0.98)', borderRadius: 20, padding: 32, alignItems: 'center', borderWidth: 1, borderColor: 'rgba(0,176,255,0.2)', shadowColor: '#00B0FF', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.2, shadowRadius: 24, elevation: 12, width: '100%', maxWidth: 380, position: 'relative' },
+  modalError: { borderColor: 'rgba(239,68,68,0.2)' },
+  botonCerrarModal: { position: 'absolute', top: 16, right: 16, padding: 8, zIndex: 1, backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: 8 },
+  contenedorIconoModal: { marginBottom: 20 },
+  contenedorIconoError: { backgroundColor: 'rgba(239,68,68,0.1)', width: 64, height: 64, borderRadius: 32, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: 'rgba(239,68,68,0.3)' },
+  tituloModal: { fontSize: 20, fontWeight: '600', color: '#FFFFFF', textAlign: 'center', marginBottom: 12, letterSpacing: 0.5 },
+  mensajeModal: { fontSize: 15, color: '#FFFFFF', textAlign: 'center', marginBottom: 8, lineHeight: 22, fontWeight: '400' },
+  descripcionModal: { fontSize: 13, color: '#6B7280', textAlign: 'center', marginBottom: 24, lineHeight: 18 },
+  contenedorBotonesModal: { flexDirection: 'row', gap: 12, width: '100%' },
+  botonPrincipalModal: { backgroundColor: '#00B0FF', padding: 16, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  botonSecundarioModal: { flex: 1, backgroundColor: 'rgba(255,255,255,0.05)', padding: 16, borderRadius: 12, alignItems: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
+  textoBotonPrincipal: { color: '#FFFFFF', fontSize: 14, fontWeight: '600', letterSpacing: 0.5 },
+  textoBotonSecundario: { color: '#6B7280', fontSize: 14, fontWeight: '500', letterSpacing: 0.5 },
+  textoBotonEntendido: { color: '#FFFFFF', fontSize: 14, fontWeight: '600', letterSpacing: 0.5 },
 });

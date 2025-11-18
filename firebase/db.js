@@ -1,15 +1,12 @@
 // firebase/db.js
 import { initializeApp } from "firebase/app";
 import {
-  equalTo,
   get,
   getDatabase,
-  orderByChild,
   push,
-  query,
   ref,
   set,
-  update,
+  update
 } from "firebase/database";
 
 import ReactNativeAsyncStorage from "@react-native-async-storage/async-storage";
@@ -42,24 +39,25 @@ export const refs = {
   rutas: ref(db, "rutas"),
   viajes: ref(db, "viajes"),
   calificaciones: ref(db, "calificaciones"),
+  tokens: ref(db, "tokens"), 
 };
 
 // --- Funciones CRUD ---
 
-export const guardarUsuario = async (usuario) => {
-  const usuariosRef = refs.usuarios;
-  const snapshot = await get(query(usuariosRef, orderByChild("email"), equalTo(usuario.email)));
+export const guardarUsuario = async (uid, usuario) => {
+  const snapshot = await get(ref(db, `usuarios/${uid}`));
 
   if (snapshot.exists()) {
-    throw new Error("Ya existe un usuario con este correo");
+    throw new Error("Ya existe un usuario con este UID");
   }
 
-  const nuevoUsuarioRef = push(usuariosRef);
-  await set(nuevoUsuarioRef, usuario);
-  return { id: nuevoUsuarioRef.key, ...usuario };
+  await set(ref(db, `usuarios/${uid}`), usuario);
+  return { id: uid, ...usuario };
 };
 
 export const registrarUsuarioCompleto = async ({
+  uid,
+  idVerificacion,
   nombres,
   apellidos,
   email,
@@ -78,10 +76,10 @@ export const registrarUsuarioCompleto = async ({
     esConductor: !!esConductor,
     fotoPerfil: fotoPerfil || "",
     fechaRegistro: new Date().toISOString(),
+    idVerificacion,
   };
 
-  const usuarioCreado = await guardarUsuario(usuarioData);
-  const uid = usuarioCreado.id;
+  await guardarUsuario(uid, usuarioData);
 
   // Crear pasajero si no existe
   const pasajeroSnap = await get(ref(db, `pasajeros/${uid}`));
@@ -97,7 +95,7 @@ export const registrarUsuarioCompleto = async ({
     await set(ref(db, `pasajeros/${uid}`), pasajeroData);
   }
 
-  // Crear conductor si esConductor y no existe
+  // Crear conductor si aplica
   if (esConductor) {
     const conductorSnap = await get(ref(db, `conductores/${uid}`));
     if (!conductorSnap.exists()) {
@@ -114,6 +112,7 @@ export const registrarUsuarioCompleto = async ({
       await set(ref(db, `conductores/${uid}`), conductorData);
     }
   }
+
 
   // Inicializar calificaciones vacías
   await set(ref(db, `calificaciones/${uid}`), {});
@@ -154,3 +153,6 @@ export const listar = async (ruta) => {
 };
 
 export { auth, db };
+
+
+

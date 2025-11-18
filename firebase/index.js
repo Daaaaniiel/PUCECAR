@@ -1,4 +1,4 @@
-// index.js
+// firebase/index.js
 import { child, get, push, ref, remove, set, update } from "firebase/database";
 import { db } from "./db.js";
 
@@ -27,37 +27,25 @@ export const dbOps = {
       return existenteKey;
     } else {
       // Si no existe, crear nuevo
-      const nuevo = push(ref(db, "conductores"));
-      await set(nuevo, {
-        ...data,
-        fecha_creacion: new Date().toISOString(),
-        viajes_completados: 0,
-        rating: 5
-      });
-
-      // Marcar como conductor en usuarios
-      if (data.uid) {
-        await update(ref(db, `usuarios/${data.uid}`), { esConductor: true });
-      }
-
-      return nuevo.key;
+      const uid = data.uid;
+        await set(ref(db, `conductores/${uid}`), {
+          ...data,
+          fecha_creacion: new Date().toISOString(),
+          viajes_completados: 0,
+          rating: 5
+        });
+        return uid;
     }
   },
 
   // Crear pasajero
   async crearPasajero(data) {
-    const nuevo = push(ref(db, "pasajeros"));
-    await set(nuevo, {
-      ...data,
-      fecha_creacion: new Date().toISOString()
-    });
-
-    // Opcional: marcar en usuario que es pasajero
-    if (data.uid) {
-      await update(ref(db, `usuarios/${data.uid}`), { esPasajero: true });
-    }
-
-    return nuevo.key;
+    const uid = data.uid;
+      await set(ref(db, `pasajeros/${uid}`), {
+        ...data,
+        fecha_creacion: new Date().toISOString()
+      });
+      return uid;
   },
 
   // Crear ruta
