@@ -6,7 +6,10 @@ import {
   push,
   ref,
   set,
-  update
+  update,
+  query,
+  orderByChild,
+  equalTo
 } from "firebase/database";
 
 import ReactNativeAsyncStorage from "@react-native-async-storage/async-storage";
@@ -113,7 +116,6 @@ export const registrarUsuarioCompleto = async ({
     }
   }
 
-
   // Inicializar calificaciones vacías
   await set(ref(db, `calificaciones/${uid}`), {});
 
@@ -152,7 +154,176 @@ export const listar = async (ruta) => {
   return snapshot.exists() ? snapshot.val() : {};
 };
 
+// --- Funciones específicas para conductores ---
+
+/**
+ * Crea un nuevo conductor en la base de datos
+ */
+export const crearConductor = async (conductorData) => {
+  const nuevoRef = push(refs.conductores);
+  await set(nuevoRef, conductorData);
+  return nuevoRef.key;
+};
+
+/**
+ * Actualiza un conductor existente
+ */
+export const actualizarConductor = async (conductorId, cambios) => {
+  await update(ref(db, `conductores/${conductorId}`), cambios);
+};
+
+/**
+ * Obtiene un conductor por su ID
+ */
+export const obtenerConductorPorId = async (conductorId) => {
+  const snapshot = await get(ref(db, `conductores/${conductorId}`));
+  return snapshot.exists() ? { id: conductorId, ...snapshot.val() } : null;
+};
+
+/**
+ * Obtiene un conductor por el ID de usuario
+ */
+export const obtenerConductorPorUsuarioId = async (usuarioId) => {
+  const q = query(refs.conductores, orderByChild("usuario_id"), equalTo(usuarioId));
+  const snapshot = await get(q);
+  
+  if (snapshot.exists()) {
+    const conductores = snapshot.val();
+    const conductorId = Object.keys(conductores)[0];
+    return { id: conductorId, ...conductores[conductorId] };
+  }
+  return null;
+};
+
+/**
+ * Obtiene un conductor por email (autocamico)
+ */
+export const obtenerConductorPorEmail = async (email) => {
+  const q = query(refs.conductores, orderByChild("autocamico"), equalTo(email));
+  const snapshot = await get(q);
+  
+  if (snapshot.exists()) {
+    const conductores = snapshot.val();
+    const conductorId = Object.keys(conductores)[0];
+    return { id: conductorId, ...conductores[conductorId] };
+  }
+  return null;
+};
+
+// --- Funciones de validación para placas y teléfonos ---
+
+/**
+ * Valida si una placa ya existe en la base de datos
+ * @param {string} placa - La placa a validar
+ * @param {string} usuarioIdExcluir - Opcional: ID de usuario a excluir (para edición)
+ * @returns {Promise<boolean>} True si la placa existe, false si no
+ */
+export const validarPlacaExistente = async (placa, usuarioIdExcluir = null) => {
+  try {
+    const q = query(refs.conductores, orderByChild("placa"), equalTo(placa));
+    const snapshot = await get(q);
+    
+    if (snapshot.exists()) {
+      const conductores = snapshot.val();
+      
+      // Si se proporciona usuarioIdExcluir, verificar si la placa pertenece a otro conductor
+      if (usuarioIdExcluir) {
+        for (const [conductorId, conductorData] of Object.entries(conductores)) {
+          if (conductorData.usuario_id !== usuarioIdExcluir) {
+            return true; // Placa existe y pertenece a otro conductor
+          }
+        }
+        return false; // Placa existe pero pertenece al mismo usuario
+      }
+      return true; // Placa existe (para nuevo registro)
+    }
+    return false;
+  } catch (error) {
+    console.error("Error validando placa:", error);
+    return false;
+  }
+};
+
+/**
+ * Valida si un teléfono ya existe en la base de datos
+ * @param {string} telefono - El teléfono a validar
+ * @param {string} usuarioIdExcluir - Opcional: ID de usuario a excluir (para edición)
+ * @returns {Promise<boolean>} True si el teléfono existe, false si no
+ */
+export const validarTelefonoExistente = async (telefono, usuarioIdExcluir = null) => {
+  try {
+    const q = query(refs.conductores, orderByChild("telefono"), equalTo(telefono));
+    const snapshot = await get(q);
+    
+    if (snapshot.exists()) {
+      const conductores = snapshot.val();
+      
+      // Si se proporciona usuarioIdExcluir, verificar si el teléfono pertenece a otro conductor
+      if (usuarioIdExcluir) {
+        for (const [conductorId, conductorData] of Object.entries(conductores)) {
+          if (conductorData.usuario_id !== usuarioIdExcluir) {
+            return true; // Teléfono existe y pertenece a otro conductor
+          }
+        }
+        return false; // Teléfono existe pero pertenece al mismo usuario
+      }
+      return true; // Teléfono existe (para nuevo registro)
+    }
+    return false;
+  } catch (error) {
+    console.error("Error validando teléfono:", error);
+    return false;
+  }
+};
+
+/**
+ * Obtiene todos los conductores
+ */
+export const obtenerTodosConductores = async () => {
+  const snapshot = await get(refs.conductores);
+  if (!snapshot.exists()) return [];
+  
+  const conductores = snapshot.val();
+  return Object.entries(conductores).map(([id, data]) => ({ id, ...data }));
+};
+
+/**
+ * Verifica si un usuario ya tiene un conductor registrado
+ */
+export const usuarioTieneConductor = async (usuarioId) => {
+  const conductor = await obtenerConductorPorUsuarioId(usuarioId);
+  return conductor !== null;
+};
+
+// --- Funciones para operaciones específicas ---
+
+/**
+ * Actualiza el rating de un conductor
+ */
+export const actualizarRatingConductor = async (conductorId, nuevoRating) => {
+  await update(ref(db, `conductores/${conductorId}`), { rating: nuevoRating });
+};
+
+/**
+ * Incrementa el contador de viajes completados
+ */
+export const incrementarViajesCompletados = async (conductorId) => {
+  const conductor = await obtenerConductorPorId(conductorId);
+  if (conductor) {
+    const nuevosViajes = (conductor.viajes_completados || 0) + 1;
+    await update(ref(db, `conductores/${conductorId}`), { 
+      viajes_completados: nuevosViajes 
+    });
+  }
+};
+
+/**
+ * Actualiza los asientos disponibles de un conductor
+ */
+export const actualizarAsientosDisponibles = async (conductorId, asientos) => {
+  await update(ref(db, `conductores/${conductorId}`), { 
+    asientos_disponibles: asientos 
+  });
+};
+
 export { auth, db };
-
-
-

@@ -37,7 +37,7 @@ const dismissKeyboard = () => Keyboard.dismiss();
       'admin','default','desconocido','anonimo','invitado','guest',
 
       // Secuencias típicas de prueba
-      'aa','aaa','aaaa','bb','bbb','cccc','asdf','qwerty','xyz','zzz',
+      'aaa','aaaa','bb','bbb','cccc','asdf','qwerty','xyz','zzz',
 
       // Vulgaridades suaves
       'tonto','idiota','burro','bobo','torpe','mensazo',

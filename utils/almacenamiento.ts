@@ -190,11 +190,6 @@ export const Almacenamiento = {
 
     const id = await dbOps.crearConductor(conductorData);
 
-    await dbOps.actualizarNodo("usuarios", usuarioActual.uid!, {
-      rol: "conductor",
-      esConductor: true,
-    });
-
     await Almacenamiento.sincronizarUsuariosConRender();
 
     return { id, ...(conductorData as Conductor) };

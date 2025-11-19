@@ -1,6 +1,6 @@
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
-import { get, query, orderByChild, equalTo } from "firebase/database";
+import { get, query, orderByChild, equalTo, ref } from "firebase/database";
 import {
   ArrowLeft,
   Badge,
@@ -39,6 +39,8 @@ import {
 } from 'react-native';
 import { Almacenamiento } from '../utils/almacenamiento';
 import { refs } from '../firebase/db';
+import { db } from '../firebase/db';
+import { set, update, push } from "firebase/database";
 
 const { height: screenHeight } = Dimensions.get('window');
 
@@ -170,27 +172,27 @@ class OCRService {
 
     for (const patron of patrones) {
       const coincidencias = texto.match(patron);
-      console.log(`🔍 Patrón ${patron}:`, coincidencias);
+      console.log(`Patrón ${patron}:`, coincidencias);
       
       if (coincidencias) {
         for (const coincidencia of coincidencias) {
           const placaLimpia = this.limpiarYFormatearPlaca(coincidencia);
-          console.log(`🔄 Coincidencia limpia: ${coincidencia} -> ${placaLimpia}`);
+          console.log(`Coincidencia limpia: ${coincidencia} -> ${placaLimpia}`);
           
           if (this.esPlacaValida(placaLimpia)) {
-            console.log('✅ Placa válida encontrada:', placaLimpia);
+            console.log('Placa válida encontrada:', placaLimpia);
             return placaLimpia;
           }
         }
       }
     }
 
-    console.log('❌ No se encontró patrón de placa válido');
+    console.log('No se encontró patrón de placa válido');
     
     // Intentar búsqueda manual en el texto
     const posiblesPlacas = this.buscarPlacasManualmente(texto);
     if (posiblesPlacas.length > 0) {
-      console.log('🔄 Posibles placas encontradas manualmente:', posiblesPlacas);
+      console.log('Posibles placas encontradas manualmente:', posiblesPlacas);
       return posiblesPlacas[0];
     }
 
@@ -215,14 +217,14 @@ class OCRService {
     // Limpiar caracteres no deseados, mantener letras, números y guiones
     let placaLimpia = texto.replace(/[^A-Z0-9-]/gi, '').toUpperCase();
     
-    console.log(`🛠️ Limpiando placa: ${texto} -> ${placaLimpia}`);
+    console.log(`Limpiando placa: ${texto} -> ${placaLimpia}`);
     
     // Asegurar formato con guión si no lo tiene
     if (!placaLimpia.includes('-') && placaLimpia.length >= 6) {
       const letras = placaLimpia.substring(0, 3);
       const numeros = placaLimpia.substring(3);
       placaLimpia = `${letras}-${numeros}`;
-      console.log(`🔄 Placa formateada: ${placaLimpia}`);
+      console.log(`Placa formateada: ${placaLimpia}`);
     }
     
     return placaLimpia;
@@ -232,7 +234,7 @@ class OCRService {
     // Validar formato de placa ecuatoriana: 3 letras + guión + 3-4 números
     const patronPlaca = /^[A-Z]{3}-\d{3,4}$/;
     const esValida = patronPlaca.test(placa);
-    console.log(`✅ Validación placa ${placa}: ${esValida}`);
+    console.log(`Validación placa ${placa}: ${esValida}`);
     return esValida;
   }
 }
@@ -488,33 +490,185 @@ function EscannerPlaca({
   );
 }
 
-// Función para validar si una placa ya existe
-const validarPlacaExistente = async (placa: string): Promise<boolean> => {
+// FUNCIONES DE VALIDACIÓN MEJORADAS - Con manejo seguro de tipos
+const validarPlacaExistente = async (placa: string, usuarioIdExcluir?: string): Promise<boolean> => {
   try {
     const q = query(refs.conductores, orderByChild("placa"), equalTo(placa));
     const snapshot = await get(q);
-    return snapshot.exists();
+    
+    if (snapshot.exists()) {
+      const conductores = snapshot.val();
+      
+      // Verificar que conductores es un objeto
+      if (conductores && typeof conductores === 'object') {
+        const entries = Object.entries(conductores);
+        
+        // Si se proporciona usuarioIdExcluir, verificar si la placa pertenece a otro conductor
+        if (usuarioIdExcluir) {
+          for (const [conductorId, conductorData] of entries) {
+            // Verificar tipo de conductorData
+            if (conductorData && 
+                typeof conductorData === 'object' && 
+                'usuario_id' in conductorData) {
+              
+              const conductor = conductorData as Conductor;
+              if (conductor.usuario_id !== usuarioIdExcluir) {
+                return true; // Placa existe y pertenece a otro conductor
+              }
+            }
+          }
+          return false; // Placa existe pero pertenece al mismo usuario
+        }
+        return true; // Placa existe (para nuevo registro)
+      }
+    }
+    return false;
   } catch (error) {
     console.error("Error validando placa:", error);
     return false;
   }
 };
 
-// Función para validar si un teléfono ya existe
-const validarTelefonoExistente = async (telefono: string): Promise<boolean> => {
+const validarTelefonoExistente = async (telefono: string, usuarioIdExcluir?: string): Promise<boolean> => {
   try {
     const q = query(refs.conductores, orderByChild("telefono"), equalTo(telefono));
     const snapshot = await get(q);
-    return snapshot.exists();
+    
+    if (snapshot.exists()) {
+      const conductores = snapshot.val();
+      
+      // Verificar que conductores es un objeto
+      if (conductores && typeof conductores === 'object') {
+        const entries = Object.entries(conductores);
+        
+        // Si se proporciona usuarioIdExcluir, verificar si el teléfono pertenece a otro conductor
+        if (usuarioIdExcluir) {
+          for (const [conductorId, conductorData] of entries) {
+            // Verificar tipo de conductorData
+            if (conductorData && 
+                typeof conductorData === 'object' && 
+                'usuario_id' in conductorData) {
+              
+              const conductor = conductorData as Conductor;
+              if (conductor.usuario_id !== usuarioIdExcluir) {
+                return true; // Teléfono existe y pertenece a otro conductor
+              }
+            }
+          }
+          return false; // Teléfono existe pero pertenece al mismo usuario
+        }
+        return true; // Teléfono existe (para nuevo registro)
+      }
+    }
+    return false;
   } catch (error) {
     console.error("Error validando teléfono:", error);
     return false;
   }
 };
 
+// --- NUEVAS FUNCIONES DE VALIDACIÓN EN TIEMPO REAL ---
+
+/**
+ * Valida si una placa está disponible mientras el usuario escribe
+ */
+const validarPlacaEnTiempoReal = async (placa: string): Promise<{ valido: boolean; mensaje: string }> => {
+  try {
+    if (!placa || placa.trim() === '') {
+      return { valido: false, mensaje: '' };
+    }
+
+    // Validar formato básico primero
+    const patronPlaca = /^[A-Z]{3}-\d{3,4}$/;
+    if (!patronPlaca.test(placa)) {
+      return { valido: false, mensaje: 'Formato: ABC-1234' };
+    }
+
+    // Obtener usuario actual para exclusión
+    const usuarioActual = await Almacenamiento.obtenerUsuarioActual();
+    const usuarioId = usuarioActual?.uid; 
+
+    // Validar si la placa ya existe
+    const placaExistente = await validarPlacaExistente(placa, usuarioId);
+    
+    if (placaExistente) {
+      return { 
+        valido: false, 
+        mensaje: 'Esta placa ya está registrada' 
+      };
+    }
+
+    return { 
+      valido: true, 
+      mensaje: 'Placa disponible' 
+    };
+
+  } catch (error) {
+    console.error("Error en validación de placa:", error);
+    return { 
+      valido: false, 
+      mensaje: 'Error validando placa' 
+    };
+  }
+};
+
+/**
+ * Valida si un teléfono está disponible mientras el usuario escribe
+ */
+const validarTelefonoEnTiempoReal = async (telefono: string): Promise<{ valido: boolean; mensaje: string }> => {
+  try {
+    if (!telefono || telefono.trim() === '') {
+      return { valido: false, mensaje: '' };
+    }
+
+    // Validar formato básico primero
+    const numerosTelefono = telefono.replace(/\s/g, '');
+    if (numerosTelefono.length !== 13) {
+      return { valido: false, mensaje: 'Formato: 593 + 10 dígitos' };
+    }
+
+    // Obtener usuario actual para exclusión
+    const usuarioActual = await Almacenamiento.obtenerUsuarioActual();
+    const usuarioId = usuarioActual?.uid; 
+
+    // Validar si el teléfono ya existe
+    const telefonoExistente = await validarTelefonoExistente(telefono, usuarioId);
+    
+    if (telefonoExistente) {
+      return { 
+        valido: false, 
+        mensaje: 'Este teléfono ya está registrado' 
+      };
+    }
+
+    return { 
+      valido: true, 
+      mensaje: 'Teléfono disponible' 
+    };
+
+  } catch (error) {
+    console.error("Error en validación de teléfono:", error);
+    return { 
+      valido: false, 
+      mensaje: 'Error validando teléfono' 
+    };
+  }
+};
+
 export default function PantallaRegistroConductor() {
   const router = useRouter();
-  const { control, handleSubmit, formState: { errors, isValid }, setValue, watch } = useForm<DatosConductor>({ mode: 'onChange' });
+  const { control, handleSubmit, formState: { errors, isValid }, setValue, watch } = useForm<DatosConductor>({ 
+    mode: 'onChange',
+    defaultValues: {
+      nombres: '',
+      apellidos: '',
+      marcaAuto: '',
+      colorAuto: '',
+      placa: '',
+      telefono: '593'
+    }
+  });
+  
   const [enviando, setEnviando] = useState(false);
   const [mostrarModalExito, setMostrarModalExito] = useState(false);
   const [escalaModal] = useState(new Animated.Value(0));
@@ -526,78 +680,145 @@ export default function PantallaRegistroConductor() {
   const [brilloBoton] = useState(new Animated.Value(0));
   const [mostrarEscanner, setMostrarEscanner] = useState(false);
   const [cargandoDatosUsuario, setCargandoDatosUsuario] = useState(true);
+  const [usuarioActualId, setUsuarioActualId] = useState<string | null>(null);
+  const [validacionPlaca, setValidacionPlaca] = useState<{ valido: boolean; mensaje: string }>({ 
+    valido: false, 
+    mensaje: '' 
+  });
+  const [validacionTelefono, setValidacionTelefono] = useState<{ valido: boolean; mensaje: string }>({ 
+    valido: false, 
+    mensaje: '' 
+  });
+  const [validandoPlaca, setValidandoPlaca] = useState(false);
+  const [validandoTelefono, setValidandoTelefono] = useState(false);
 
   // Cargar datos del usuario al montar el componente
-  // En la parte del useEffect que carga los datos del usuario, reemplaza esto:
-useEffect(() => {
-  const cargarDatosUsuario = async () => {
-    try {
-      const usuarioActual = await Almacenamiento.obtenerUsuarioActual();
-      if (usuarioActual) {
-        // Autocompletar nombres y apellidos si están disponibles
-        if (usuarioActual.nombre) {
-          setValue('nombres', usuarioActual.nombre);
+  useEffect(() => {
+    const cargarDatosUsuario = async () => {
+      try {
+        console.log("Iniciando carga de datos del usuario para autocompletar...");
+        
+        // Obtener el usuario actual del almacenamiento
+        const usuarioAlmacenamiento = await Almacenamiento.obtenerUsuarioActual();
+        console.log("Usuario desde almacenamiento:", usuarioAlmacenamiento);
+        
+        if (usuarioAlmacenamiento && usuarioAlmacenamiento.uid) {
+          setUsuarioActualId(usuarioAlmacenamiento.uid);
+          console.log("Buscando datos completos del usuario en Firebase...");
+          
+          // Obtener los datos COMPLETOS del usuario desde Firebase
+          const usuarioCompleto = await obtenerUsuarioDesdeFirebase(usuarioAlmacenamiento.uid);
+          
+          if (usuarioCompleto) {
+            console.log("Usuario completo encontrado en Firebase:", usuarioCompleto);
+            
+            // AUTOMÁTICAMENTE LLENAR LOS CAMPOS CON LOS DATOS DEL USUARIO
+            if (usuarioCompleto.nombre && usuarioCompleto.nombre.trim() !== '') {
+              console.log("Autocompletando campo 'nombres' con:", usuarioCompleto.nombre);
+              setValue('nombres', usuarioCompleto.nombre);
+            } else {
+              console.log("Campo 'nombre' no encontrado en usuario de Firebase");
+            }
+            
+            if (usuarioCompleto.apellido && usuarioCompleto.apellido.trim() !== '') {
+              console.log("Autocompletando campo 'apellidos' con:", usuarioCompleto.apellido);
+              setValue('apellidos', usuarioCompleto.apellido);
+            } else {
+              console.log("Campo 'apellido' no encontrado en usuario de Firebase");
+            }
+            
+            // También podemos pre-llenar el teléfono si está disponible
+            if (usuarioCompleto.telefono && usuarioCompleto.telefono.trim() !== '') {
+              console.log("Autocompletando campo 'telefono' con:", usuarioCompleto.telefono);
+              const telefonoFormateado = formatearTelefono(usuarioCompleto.telefono);
+              setValue('telefono', telefonoFormateado);
+            }
+            
+          } else {
+            console.log("No se pudo obtener el usuario completo de Firebase");
+            // Intentar con los datos del almacenamiento como fallback
+            if (usuarioAlmacenamiento.nombre) {
+              setValue('nombres', usuarioAlmacenamiento.nombre);
+            }
+            if (usuarioAlmacenamiento.apellido) {
+              setValue('apellidos', usuarioAlmacenamiento.apellido);
+            }
+          }
+        } else {
+          console.log("No hay usuario logueado o no tiene UID");
         }
-        if (usuarioActual.apellido) {
-          setValue('apellidos', usuarioActual.apellido);
-        }
+      } catch (error) {
+        console.error("Error cargando datos del usuario:", error);
+      } finally {
+        setCargandoDatosUsuario(false);
+        console.log("Carga de datos para autocompletado completada");
       }
-    } catch (error) {
-      console.error("Error cargando datos del usuario:", error);
-    } finally {
-      setCargandoDatosUsuario(false);
-    }
-  };
+    };
 
-  cargarDatosUsuario();
-}, [setValue]);
+    // Pequeño delay para asegurar que el formulario esté listo
+    const timer = setTimeout(() => {
+      cargarDatosUsuario();
+    }, 500);
 
-// POR ESTO:
-useEffect(() => {
-  const cargarDatosUsuario = async () => {
+    return () => clearTimeout(timer);
+  }, [setValue]);
+
+  // Función para obtener el usuario desde Firebase
+  const obtenerUsuarioDesdeFirebase = async (uid: string) => {
     try {
-      console.log("Cargando datos del usuario...");
-      const usuarioActual = await Almacenamiento.obtenerUsuarioActual();
-      console.log("Usuario actual obtenido:", usuarioActual);
+      console.log("Conectando a Firebase para obtener datos del usuario...");
       
-      if (usuarioActual) {
-        // VERIFICAR Y LOGUEAR LOS CAMPOS EXISTENTES
-        console.log("Campos disponibles en usuarioActual:");
-        console.log("- nombre:", usuarioActual.nombre);
-        console.log("- apellido:", usuarioActual.apellido);
-        console.log("- email:", usuarioActual.email);
+      // Usar la referencia predefinida desde refs (que viene de tu db.js)
+      const snapshot = await get(refs.usuarios);
+      
+      if (snapshot.exists()) {
+        const usuarios = snapshot.val();
+        console.log(`👥 Se encontraron ${Object.keys(usuarios).length} usuarios en Firebase`);
         
-        // Autocompletar nombres y apellidos si están disponibles
-        if (usuarioActual.nombre && usuarioActual.nombre.trim() !== '') {
-          console.log("Autocompletando nombres:", usuarioActual.nombre);
-          setValue('nombres', usuarioActual.nombre);
-        } else {
-          console.log("Campo 'nombre' vacío o no disponible");
+        // Buscar el usuario por UID
+        let usuarioEncontrado = null;
+        
+        for (const [userId, userData] of Object.entries(usuarios)) {
+          const usuario = userData as any;
+          console.log(`Comparando: ${usuario.uid} con ${uid}`);
+          
+          if (usuario.uid === uid) {
+            usuarioEncontrado = usuario;
+            console.log("Usuario encontrado por UID:", usuario);
+            break;
+          }
         }
         
-        if (usuarioActual.apellido && usuarioActual.apellido.trim() !== '') {
-          console.log("Autocompletando apellidos:", usuarioActual.apellido);
-          setValue('apellidos', usuarioActual.apellido);
+        if (usuarioEncontrado) {
+          return usuarioEncontrado;
         } else {
-          console.log("Campo 'apellido' vacío o no disponible");
+          console.log("No se encontró usuario con UID:", uid);
+          
+          // Buscar por email como fallback
+          const usuarioAlmacenamiento = await Almacenamiento.obtenerUsuarioActual();
+          if (usuarioAlmacenamiento && usuarioAlmacenamiento.email) {
+            console.log("Buscando usuario por email:", usuarioAlmacenamiento.email);
+            
+            for (const [userId, userData] of Object.entries(usuarios)) {
+              const usuario = userData as any;
+              if (usuario.email === usuarioAlmacenamiento.email) {
+                console.log("Usuario encontrado por email:", usuario);
+                return usuario;
+              }
+            }
+          }
+          
+          console.log("No se pudo encontrar el usuario ni por UID ni por email");
         }
       } else {
-        console.log("No se pudo obtener el usuario actual");
+        console.log("No hay usuarios en la base de datos Firebase");
       }
     } catch (error) {
-      console.error("Error cargando datos del usuario:", error);
-    } finally {
-      setCargandoDatosUsuario(false);
+      console.error("Error obteniendo usuario de Firebase:", error);
     }
+    
+    return null;
   };
-
-  // Pequeño delay para asegurar que el formulario esté listo
-  const timer = setTimeout(() => {
-    cargarDatosUsuario();
-  }, 500);
-
-  return () => clearTimeout(timer);
-}, [setValue]);
 
   React.useEffect(() => {
     Animated.parallel([
@@ -719,7 +940,7 @@ useEffect(() => {
     }, 2000);
   };
 
-  // FUNCIÓN MEJORADA - Con validaciones de placa y teléfono únicos
+  // FUNCIÓN MEJORADA - Con validaciones completas de placa y teléfono únicos
   const enviarFormulario = async (datos: DatosConductor) => {
     if (!datos.nombres || !datos.apellidos || !datos.marcaAuto || !datos.colorAuto || !datos.placa || !datos.telefono) {
       Alert.alert("Campos incompletos", "Por favor llena todos los campos.");
@@ -738,18 +959,46 @@ useEffect(() => {
         return;
       }
 
-      // Validar que la placa no exista
-      const placaExistente = await validarPlacaExistente(datos.placa.trim());
-      if (placaExistente) {
-        Alert.alert("Placa duplicada", "Ya existe un conductor registrado con esta placa.");
+      // Limpiar y formatear los datos
+      const placaLimpia = datos.placa.trim().toUpperCase();
+      const telefonoLimpio = datos.telefono.trim();
+
+      // Validar formato de placa
+      const patronPlaca = /^[A-Z]{3}-\d{3,4}$/;
+      if (!patronPlaca.test(placaLimpia)) {
+        Alert.alert("Formato de placa inválido", "El formato debe ser: ABC-1234 (3 letras, guión, 3-4 números)");
         setEnviando(false);
         return;
       }
 
-      // Validar que el teléfono no exista
-      const telefonoExistente = await validarTelefonoExistente(datos.telefono.trim());
+      // Validar formato de teléfono (debe tener 10 dígitos después del 593)
+      const numerosTelefono = telefonoLimpio.replace(/\s/g, '');
+      if (numerosTelefono.length !== 13) {
+        Alert.alert("Teléfono inválido", "El teléfono debe tener 10 dígitos después del código 593");
+        setEnviando(false);
+        return;
+      }
+
+      // Validar que la placa no exista (excluyendo al usuario actual si es una actualización)
+      const placaExistente = await validarPlacaExistente(placaLimpia, usuarioActual.uid);
+      if (placaExistente) {
+        Alert.alert(
+          "Placa duplicada", 
+          "Ya existe un conductor registrado con esta placa. Por favor verifica la información.",
+          [{ text: 'Entendido' }]
+        );
+        setEnviando(false);
+        return;
+      }
+
+      // Validar que el teléfono no exista (excluyendo al usuario actual si es una actualización)
+      const telefonoExistente = await validarTelefonoExistente(telefonoLimpio, usuarioActual.uid);
       if (telefonoExistente) {
-        Alert.alert("Teléfono duplicado", "Ya existe un conductor registrado con este número de teléfono.");
+        Alert.alert(
+          "Teléfono duplicado", 
+          "Ya existe un conductor registrado con este número de teléfono. Por favor verifica la información.",
+          [{ text: 'Entendido' }]
+        );
         setEnviando(false);
         return;
       }
@@ -760,10 +1009,12 @@ useEffect(() => {
         apellidos: datos.apellidos.trim(),
         marca_auto: datos.marcaAuto.trim(),
         color_auto: datos.colorAuto.trim(),
-        placa: datos.placa.trim(),
-        telefono: datos.telefono.trim(),
+        placa: placaLimpia,
+        telefono: telefonoLimpio,
         asientos_disponibles: 4
       };
+
+      console.log("Enviando datos del conductor:", datosConductor);
 
       // Usar Almacenamiento.guardarConductor que maneja toda la lógica de Firebase
       await Almacenamiento.guardarConductor(datosConductor);
@@ -776,9 +1027,23 @@ useEffect(() => {
       
       // Manejar errores específicos
       if (error.message && error.message.includes("Ya has registrado un conductor")) {
-        Alert.alert("Atención", "Ya has registrado un conductor con este usuario.");
+        Alert.alert(
+          "Atención", 
+          "Ya tienes un conductor registrado con este usuario.",
+          [{ text: 'Entendido' }]
+        );
+      } else if (error.message && error.message.includes("No hay usuario logueado")) {
+        Alert.alert(
+          "Sesión expirada", 
+          "Tu sesión ha expirado. Por favor inicia sesión nuevamente.",
+          [{ text: 'Entendido' }]
+        );
       } else {
-        Alert.alert("Error", "No se pudo registrar el conductor.");
+        Alert.alert(
+          "Error", 
+          "No se pudo registrar el conductor. Por favor intenta nuevamente.",
+          [{ text: 'Reintentar' }]
+        );
       }
     } finally {
       setEnviando(false);
@@ -806,6 +1071,47 @@ useEffect(() => {
       setValue('telefono', '593');
     }
   }, []);
+
+  // Efecto para validar placa en tiempo real - CORREGIDO
+  useEffect(() => {
+    const placa = watch('placa') ?? '';
+    
+    if (placa && placa.length >= 7) { // Solo validar cuando tenga formato completo
+      const validarPlaca = async () => {
+        setValidandoPlaca(true);
+        const resultado = await validarPlacaEnTiempoReal(placa);
+        setValidacionPlaca(resultado);
+        setValidandoPlaca(false);
+      };
+
+      // Debounce para no hacer muchas llamadas
+      const timer = setTimeout(validarPlaca, 800);
+      return () => clearTimeout(timer);
+    } else {
+      setValidacionPlaca({ valido: false, mensaje: '' });
+    }
+  }, [watch('placa')]);
+
+  // Efecto para validar teléfono en tiempo real - CORREGIDO
+  useEffect(() => {
+    const telefono = watch('telefono') ?? '';
+    const numerosTelefono = telefono?.replace(/\s/g, '') || '';
+    
+    if (numerosTelefono.length === 13) { // Solo validar cuando tenga formato completo
+      const validarTelefono = async () => {
+        setValidandoTelefono(true);
+        const resultado = await validarTelefonoEnTiempoReal(telefono);
+        setValidacionTelefono(resultado);
+        setValidandoTelefono(false);
+      };
+
+      // Debounce para no hacer muchas llamadas
+      const timer = setTimeout(validarTelefono, 800);
+      return () => clearTimeout(timer);
+    } else {
+      setValidacionTelefono({ valido: false, mensaje: '' });
+    }
+  }, [watch('telefono')]);
 
   const dismissKeyboard = () => {
     Keyboard.dismiss();
@@ -878,10 +1184,10 @@ useEffect(() => {
                 Completa tu información para comenzar a compartir viajes
               </Text>
 
-              {/* Nombres */}
+              {/* Nombres - Campo BLOQUEADO */}
               <View style={styles.contenedorInput}>
                 <Text style={styles.etiquetaInput}>Nombres *</Text>
-                <View style={[styles.inputContainer, errors.nombres && styles.inputContainerError]}>
+                <View style={[styles.inputContainer, styles.inputContainerDisabled, errors.nombres && styles.inputContainerError]}>
                   <User size={20} color="#6B7280" style={styles.iconoInput} />
                   <Controller
                     control={control}
@@ -895,20 +1201,14 @@ useEffect(() => {
                         message: 'Solo se permiten letras y espacios'
                       }
                     }}
-                    render={({ field: { onChange, value, onBlur } }) => (
+                    render={({ field: { value } }) => (
                       <TextInput
-                        style={styles.input}
+                        style={[styles.input, styles.inputDisabled]}
                         placeholder="Ej: Juan Carlos"
                         placeholderTextColor="#6B7280"
                         value={value}
-                        onChangeText={(text) => {
-                          const textoLimpio = validarSoloLetras(text);
-                          onChange(textoLimpio);
-                        }}
-                        onBlur={onBlur}
-                        maxLength={80}
-                        returnKeyType="next"
-                        blurOnSubmit={false}
+                        editable={false}
+                        selectTextOnFocus={false}
                       />
                     )}
                   />
@@ -930,10 +1230,10 @@ useEffect(() => {
                 )}
               </View>
 
-              {/* Apellidos */}
+              {/* Apellidos - Campo BLOQUEADO */}
               <View style={styles.contenedorInput}>
                 <Text style={styles.etiquetaInput}>Apellidos *</Text>
-                <View style={[styles.inputContainer, errors.apellidos && styles.inputContainerError]}>
+                <View style={[styles.inputContainer, styles.inputContainerDisabled, errors.apellidos && styles.inputContainerError]}>
                   <User size={20} color="#6B7280" style={styles.iconoInput} />
                   <Controller
                     control={control}
@@ -947,20 +1247,14 @@ useEffect(() => {
                         message: 'Solo se permiten letras y espacios'
                       }
                     }}
-                    render={({ field: { onChange, value, onBlur } }) => (
+                    render={({ field: { value } }) => (
                       <TextInput
-                        style={styles.input}
+                        style={[styles.input, styles.inputDisabled]}
                         placeholder="Ej: Pérez González"
                         placeholderTextColor="#6B7280"
                         value={value}
-                        onChangeText={(text) => {
-                          const textoLimpio = validarSoloLetras(text);
-                          onChange(textoLimpio);
-                        }}
-                        onBlur={onBlur}
-                        maxLength={80}
-                        returnKeyType="next"
-                        blurOnSubmit={false}
+                        editable={false}
+                        selectTextOnFocus={false}
                       />
                     )}
                   />
@@ -980,6 +1274,13 @@ useEffect(() => {
                     <Text style={styles.textoError}>{String(errors.apellidos.message)}</Text>
                   </View>
                 )}
+              </View>
+
+              {/* Mensaje informativo sobre campos bloqueados */}
+              <View style={styles.contenedorInfoBloqueados}>
+                <Text style={styles.textoInfoBloqueados}>
+                  ℹ️ No puede modificar sus nombres y apellidos cuando se registra como conductor.
+                </Text>
               </View>
 
               {/* Marca del Auto */}
@@ -1079,7 +1380,7 @@ useEffect(() => {
                 )}
               </View>
 
-              {/* Placa del Vehículo */}
+              {/* Placa del Vehículo - CON VALIDACIÓN EN TIEMPO REAL */}
               <View style={styles.contenedorInput}>
                 <Text style={styles.etiquetaInput}>Placa del Vehículo *</Text>
                 
@@ -1098,7 +1399,12 @@ useEffect(() => {
                   </View>
                 </TouchableOpacity>
 
-                <View style={[styles.inputContainer, errors.placa && styles.inputContainerError]}>
+                <View style={[
+                  styles.inputContainer, 
+                  errors.placa && styles.inputContainerError,
+                  validacionPlaca.valido && styles.inputContainerValido,
+                  !validacionPlaca.valido && validacionPlaca.mensaje && styles.inputContainerError
+                ]}>
                   <Badge size={20} color="#6B7280" style={styles.iconoInput} />
                   <Controller
                     control={control}
@@ -1129,12 +1435,29 @@ useEffect(() => {
                       />
                     )}
                   />
-                  {!errors.placa && watch('placa') && (
+                  {validandoPlaca ? (
+                    <ActivityIndicator size="small" color="#00B0FF" style={styles.iconoValidacion} />
+                  ) : validacionPlaca.valido ? (
                     <View style={styles.iconoValido}>
                       <Text style={styles.iconoValidoText}>✓</Text>
                     </View>
-                  )}
+                  ) : null}
                 </View>
+                
+                {/* Mensaje de validación en tiempo real */}
+                {validacionPlaca.mensaje && (
+                  <View style={[
+                    styles.contenedorValidacion,
+                    validacionPlaca.valido ? styles.contenedorValidacionValido : styles.contenedorValidacionError
+                  ]}>
+                    <Text style={[
+                      styles.textoValidacion,
+                      validacionPlaca.valido ? styles.textoValidacionValido : styles.textoValidacionError
+                    ]}>
+                      {validacionPlaca.mensaje}
+                    </Text>
+                  </View>
+                )}
                 
                 <Text style={styles.textoAyuda}>
                   Usa el escáner para llenar este campo automáticamente
@@ -1147,10 +1470,15 @@ useEffect(() => {
                 )}
               </View>
 
-              {/* Teléfono de Contacto */}
+              {/* Teléfono de Contacto - CON VALIDACIÓN EN TIEMPO REAL */}
               <View style={styles.contenedorInput}>
                 <Text style={styles.etiquetaInput}>Teléfono de Contacto *</Text>
-                <View style={[styles.inputContainer, errors.telefono && styles.inputContainerError]}>
+                <View style={[
+                  styles.inputContainer, 
+                  errors.telefono && styles.inputContainerError,
+                  validacionTelefono.valido && styles.inputContainerValido,
+                  !validacionTelefono.valido && validacionTelefono.mensaje && styles.inputContainerError
+                ]}>
                   <Phone size={20} color="#6B7280" style={styles.iconoInput} />
                   <Controller
                     control={control}
@@ -1182,12 +1510,30 @@ useEffect(() => {
                       />
                     )}
                   />
-                  {!errors.telefono && watch('telefono')?.replace(/\s/g, '').length === 13 && (
+                  {validandoTelefono ? (
+                    <ActivityIndicator size="small" color="#00B0FF" style={styles.iconoValidacion} />
+                  ) : validacionTelefono.valido ? (
                     <View style={styles.iconoValido}>
                       <Text style={styles.iconoValidoText}>✓</Text>
                     </View>
-                  )}
+                  ) : null}
                 </View>
+                
+                {/* Mensaje de validación en tiempo real */}
+                {validacionTelefono.mensaje && (
+                  <View style={[
+                    styles.contenedorValidacion,
+                    validacionTelefono.valido ? styles.contenedorValidacionValido : styles.contenedorValidacionError
+                  ]}>
+                    <Text style={[
+                      styles.textoValidacion,
+                      validacionTelefono.valido ? styles.textoValidacionValido : styles.textoValidacionError
+                    ]}>
+                      {validacionTelefono.mensaje}
+                    </Text>
+                  </View>
+                )}
+                
                 <Text style={styles.textoAyuda}>
                   Formato: 593 + 10 dígitos (ej: 593 099 123 4567)
                 </Text>
@@ -1310,7 +1656,7 @@ useEffect(() => {
   );
 }
 
-// Los estilos se mantienen exactamente iguales...
+// ESTILOS ACTUALIZADOS con campos deshabilitados
 const styles = StyleSheet.create({
   contenedor: {
     flex: 1,
@@ -1455,6 +1801,13 @@ const styles = StyleSheet.create({
   inputContainerError: {
     borderColor: '#EF4444',
   },
+  inputContainerDisabled: {
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    borderColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  inputContainerValido: {
+    borderColor: '#10B981',
+  },
   iconoInput: {
     padding: 12,
     marginLeft: 8,
@@ -1465,6 +1818,9 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: '#FFFFFF',
     fontWeight: '400',
+  },
+  inputDisabled: {
+    color: '#9CA3AF',
   },
   iconoValido: {
     padding: 8,
@@ -1500,6 +1856,20 @@ const styles = StyleSheet.create({
     marginTop: 4,
     fontStyle: 'italic',
     letterSpacing: 0.3,
+  },
+  // Nuevos estilos para campos bloqueados
+  contenedorInfoBloqueados: {
+    backgroundColor: 'rgba(0, 176, 255, 0.05)',
+    padding: 12,
+    borderRadius: 8,
+    marginBottom: 20,
+    borderLeftWidth: 3,
+    borderLeftColor: '#00B0FF',
+  },
+  textoInfoBloqueados: {
+    fontSize: 12,
+    color: '#6B7280',
+    lineHeight: 16,
   },
   seccionInfo: {
     backgroundColor: 'rgba(0, 176, 255, 0.05)',
@@ -1654,7 +2024,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#0A1429',
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(255, 255, 255, 0.1)',
-},
+  },
   botonCerrar: {
     padding: 8,
   },
@@ -1754,6 +2124,37 @@ const styles = StyleSheet.create({
     fontSize: 24,
     fontWeight: 'bold',
     letterSpacing: 2,
+  },
+  // Estilos para validaciones en tiempo real
+  contenedorValidacion: {
+    marginTop: 6,
+    padding: 8,
+    borderRadius: 6,
+  },
+  contenedorValidacionValido: {
+    backgroundColor: 'rgba(16, 185, 129, 0.1)',
+    borderLeftWidth: 3,
+    borderLeftColor: '#10B981',
+  },
+  contenedorValidacionError: {
+    backgroundColor: 'rgba(239, 68, 68, 0.1)',
+    borderLeftWidth: 3,
+    borderLeftColor: '#EF4444',
+  },
+  textoValidacion: {
+    fontSize: 12,
+    fontWeight: '500',
+    letterSpacing: 0.3,
+  },
+  textoValidacionValido: {
+    color: '#10B981',
+  },
+  textoValidacionError: {
+    color: '#EF4444',
+  },
+  iconoValidacion: {
+    padding: 8,
+    marginRight: 8,
   },
   botonEscanearGrande: {
     backgroundColor: 'rgba(0, 176, 255, 0.1)',
