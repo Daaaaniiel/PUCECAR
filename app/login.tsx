@@ -24,8 +24,12 @@ import {
 } from 'react-native';
 import { auth } from '../firebase/db';
 import { Almacenamiento } from '../utils/almacenamiento';
+import { fetchSignInMethodsForEmail } from "firebase/auth";
+
 
 const { height: screenHeight } = Dimensions.get('window');
+
+
 
 export default function PantallaLogin() {
   const router = useRouter();
@@ -42,6 +46,9 @@ export default function PantallaLogin() {
   const [escalaLogo] = useState(new Animated.Value(1));
   const [opacidadHeader] = useState(new Animated.Value(1));
   const [brilloBoton] = useState(new Animated.Value(0));
+  const [animacionPuntos] = useState(new Animated.Value(0));
+  const [indicePunto, setIndicePunto] = useState(0);
+  
 
   useEffect(() => {
     Animated.parallel([
@@ -57,6 +64,39 @@ export default function PantallaLogin() {
         useNativeDriver: true,
       }),
     ]).start();
+
+    let animacionPuntosLoop: Animated.CompositeAnimation | null = null;
+    
+    if (isSubmitting) {
+      animacionPuntosLoop = Animated.loop(
+        Animated.sequence([
+          Animated.timing(animacionPuntos, {
+            toValue: 1,
+            duration: 400,
+            useNativeDriver: true,
+          }),
+          Animated.timing(animacionPuntos, {
+            toValue: 2,
+            duration: 400,
+            useNativeDriver: true,
+          }),
+          Animated.timing(animacionPuntos, {
+            toValue: 3,
+            duration: 400,
+            useNativeDriver: true,
+          }),
+          Animated.timing(animacionPuntos, {
+            toValue: 0,
+            duration: 400,
+            useNativeDriver: true,
+          }),
+        ])
+      );
+      animacionPuntosLoop.start();
+    } else {
+      // Detener animación y resetear cuando isSubmitting es false
+      animacionPuntos.setValue(0);
+    }
 
     const keyboardDidShow = Keyboard.addListener('keyboardDidShow', (e) => {
       setTecladoVisible(true);
@@ -108,9 +148,49 @@ export default function PantallaLogin() {
     return () => {
       keyboardDidShow.remove();
       keyboardDidHide.remove();
+      // Limpiar animación de puntos al desmontar
+      if (animacionPuntosLoop) {
+        animacionPuntosLoop.stop();
+      }
     };
-  }, []);
+  }, [isSubmitting]);
 
+    const PuntosAnimados = () => {
+    const puntos = [0, 1, 2];
+    
+    return (
+      <View style={styles.contenedorPuntos}>
+        {puntos.map((index) => (
+          <Animated.View
+            key={index}
+            style={[
+              styles.punto,
+              {
+                opacity: animacionPuntos.interpolate({
+                  inputRange: [0, 1, 2, 3],
+                  outputRange: 
+                    index === indicePunto ? [0.3, 1, 0.3, 0.3] :
+                    index === (indicePunto + 1) % 3 ? [0.3, 0.3, 1, 0.3] :
+                    [1, 0.3, 0.3, 0.3]
+                }),
+                transform: [
+                  {
+                    scale: animacionPuntos.interpolate({
+                      inputRange: [0, 1, 2, 3],
+                      outputRange: 
+                        index === indicePunto ? [0.8, 1.2, 0.8, 0.8] :
+                        index === (indicePunto + 1) % 3 ? [0.8, 0.8, 1.2, 0.8] :
+                        [1, 0.8, 0.8, 0.8]
+                    })
+                  }
+                ]
+              }
+            ]}
+          />
+        ))}
+      </View>
+    );
+  };
   const animarBrilloBoton = () => {
     Animated.sequence([
       Animated.timing(brilloBoton, {
@@ -141,11 +221,9 @@ export default function PantallaLogin() {
     outputRange: ['0deg', '8deg']
   });
 
-  // Manejo de login. Mantiene validaciones y verificación de email de la V1
+  // Manejo de login
   const manejarLogin = async (datos: any) => {
-    // react-hook-form marcará isSubmitting automáticamente porque devolvemos una Promise
     try {
-      // validación local de dominio institucional
       const email = (datos.email ?? '').trim();
       const password = (datos.password ?? '').trim();
 
@@ -156,47 +234,57 @@ export default function PantallaLogin() {
         return;
       }
 
-      animarBrilloBoton();
       Keyboard.dismiss();
+      animarBrilloBoton();
 
-      // iniciar autenticación
-      const credencial = await signInWithEmailAndPassword(auth, email, password);
+      // Intentar login DIRECTO
+      const loginPromise = signInWithEmailAndPassword(auth, email, password);
+      const timeoutPromise = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('Timeout')), 8000)
+      );
+
+      const credencial = await Promise.race([loginPromise, timeoutPromise]) as any;
       const usuario = credencial.user;
 
       if (!usuario.emailVerified) {
-        // forzar signOut por seguridad si no está verificado
-        try { await auth.signOut(); } catch (e) { /* silent */ }
-
-        setMensajeError('Debes verificar tu correo antes de iniciar sesión. Revisa tu bandeja de entrada.');
+        auth.signOut().catch(() => {});
+        setMensajeError('Debes verificar tu correo antes de iniciar sesión.');
         setMostrarModalError(true);
         animarModal();
         return;
       }
 
-      // Guardar usuario localmente. Nombres/apellidos se rellenan como '' para cumplir interfaz.
-      await Almacenamiento.guardarUsuarioActual({
+      router.replace('/principal');
+
+      Almacenamiento.guardarUsuarioActual({
         uid: usuario.uid,
         email: usuario.email ?? '',
-        nombres: '',
-        apellidos: '',
-      });
+        nombre: '',
+        apellido: '',
+      }).catch(() => {});
+      } catch (err: any) {
+        console.log("ERROR:", err.code);
 
-      // Redirigir al principal
-      router.push('/principal');
+        // Caso unificado: correo no existe o contraseña incorrecta
+        if (err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password') {
+          setMensajeError('Credenciales inválidas.');
+          setMostrarModalError(true);
+          animarModal();
+          return;
+        }
 
-    } catch (err: any) {
-      // No mostramos el error crudo al usuario. Mapeamos códigos conocidos.
-      let mensaje = 'Error al iniciar sesión. Inténtalo nuevamente.';
-      if (err?.code === 'auth/user-not-found') mensaje = 'Usuario no encontrado.';
-      else if (err?.code === 'auth/wrong-password') mensaje = 'Contraseña incorrecta.';
-      else if (err?.code === 'auth/invalid-email') mensaje = 'Correo inválido.';
-      else if (err?.code === 'auth/too-many-requests') mensaje = 'Demasiados intentos fallidos. Inténtalo más tarde.';
-      else if (err?.code === 'auth/network-request-failed') mensaje = 'Error de conexión. Revisa tu red.';
+        if (err.code === 'auth/user-not-found') {
+          setMensajeError('Credenciales inválidas.');
+          setMostrarModalError(true);
+          animarModal();
+          return;
+        }
 
-      setMensajeError(mensaje);
-      setMostrarModalError(true);
-      animarModal();
-    }
+        // Otros errores
+        setMensajeError('Error al iniciar sesión.');
+        setMostrarModalError(true);
+        animarModal();
+      }
   };
 
   const irARegistro = () => {
@@ -377,9 +465,16 @@ export default function PantallaLogin() {
                     disabled={!isValid || isSubmitting}
                     activeOpacity={0.9}
                   >
-                    <Text style={styles.textoBotonLogin}>
-                      {isSubmitting ? 'Iniciando Sesión...' : 'Ingresar'}
-                    </Text>
+                    <View style={styles.contenidoBoton}>
+                      {isSubmitting ? (
+                        <>
+                          <Text style={styles.textoBotonCargando}>Ingresando</Text>
+                          <PuntosAnimados />
+                        </>
+                      ) : (
+                        <Text style={styles.textoBotonLogin}>Ingresar</Text>
+                      )}
+                    </View>
                   </TouchableOpacity>
                 </Animated.View>
 
@@ -426,7 +521,7 @@ export default function PantallaLogin() {
               <Text style={styles.tituloModal}>¡Únete a PUCE CAR!</Text>
 
               <Text style={styles.mensajeModal}>
-                {mensajeError}. ¿Te gustaría crear una cuenta ahora?
+                {mensajeError}
               </Text>
 
               <Text style={styles.descripcionModal}>
@@ -484,7 +579,7 @@ export default function PantallaLogin() {
   );
 }
 
-// --- Styles (copiados/ajustados de la versión 2) ---
+// Styles
 const styles = StyleSheet.create({
   contenedor: { flex: 1, backgroundColor: '#0A1429' },
   fondoGradiente: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#0A1429', overflow: 'hidden' },
@@ -562,4 +657,27 @@ const styles = StyleSheet.create({
   textoBotonPrincipal: { color: '#FFFFFF', fontSize: 14, fontWeight: '600', letterSpacing: 0.5 },
   textoBotonSecundario: { color: '#6B7280', fontSize: 14, fontWeight: '500', letterSpacing: 0.5 },
   textoBotonEntendido: { color: '#FFFFFF', fontSize: 14, fontWeight: '600', letterSpacing: 0.5 },
+  contenidoBoton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  textoBotonCargando: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '600',
+    letterSpacing: 0.5,
+    marginRight: 8,
+  },
+  contenedorPuntos: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  punto: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#FFFFFF',
+    marginHorizontal: 2,
+  },
 });

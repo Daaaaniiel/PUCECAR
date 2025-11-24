@@ -1,5 +1,5 @@
   // app/registro.tsx
-  import { useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { createUserWithEmailAndPassword, sendEmailVerification } from 'firebase/auth';
 import { push, set } from 'firebase/database';
 import { AlertTriangle, Eye, EyeClosed, X } from 'lucide-react-native';

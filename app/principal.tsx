@@ -1,7 +1,12 @@
+import { useNavigation } from "@react-navigation/native";
+import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
+import { equalTo, onValue, orderByChild, query, ref } from "firebase/database";
+import { deleteObject, getDownloadURL, getStorage, ref as storageRef, uploadBytes } from "firebase/storage";
 import {
   AlertTriangle,
   Building,
+  Calendar,
   Car,
   Clock,
   DollarSign,
@@ -14,6 +19,7 @@ import {
   Plus,
   Search,
   Star,
+  Trash2,
   User,
   Users,
   X
@@ -35,7 +41,10 @@ import {
   View
 } from 'react-native';
 import MapView, { Marker, Polyline } from 'react-native-maps';
-import { Almacenamiento } from '../utils/almacenamiento';
+import { db } from "../firebase/db";
+import { Almacenamiento, Usuario } from '../utils/almacenamiento';
+
+
 
 const { width, height } = Dimensions.get('window');
 
@@ -139,24 +148,11 @@ class OpenRouteService {
 
 const ORService = OpenRouteService.getInstance();
 
-const formatarDistancia = (metros: number): string => {
-  if (metros < 1000) return `${Math.round(metros)} m`;
-  return `${(metros / 1000).toFixed(1)} km`;
-};
-
-const formatarDuracion = (segundos: number): string => {
-  const minutos = Math.round(segundos / 60);
-  if (minutos < 60) return `${minutos} min`;
-  const horas = Math.floor(minutos / 60);
-  const minsRestantes = minutos % 60;
-  return minsRestantes > 0 ? `${horas}h ${minsRestantes}min` : `${horas}h`;
-};
-
 export default function PantallaPrincipal() {
   const router = useRouter();
   
-  // ✅ ESTADOS DE LA VERSIÓN 1 (FUNCIONALIDAD)
-  const [pestañaActiva, setPestañaActiva] = useState<'rutas' | 'perfil' | 'conductor'>('rutas');
+  // ESTADOS DE LA VERSIÓN 1 (FUNCIONALIDAD)
+  const [pestañaActiva, setPestañaActiva] = useState<'rutas' | 'perfil' | 'conductor' | 'reservas'>('rutas');
   const [conductorRegistrado, setConductorRegistrado] = useState(false);
   const [infoConductor, setInfoConductor] = useState<any>(null);
   const [mostrarModalReserva, setMostrarModalReserva] = useState(false);
@@ -165,21 +161,48 @@ export default function PantallaPrincipal() {
   const [rutasDisponibles, setRutasDisponibles] = useState<any[]>([]);
   const [animacionModal] = useState(new Animated.Value(0));
   const [mostrarBannerConductor, setMostrarBannerConductor] = useState(true);
-  
-  // ✅ NUEVO ESTADO PARA USUARIO ACTUAL
+  const [rutaSeleccionada, setRutaSeleccionada] = useState<any>(null);
+  const navigation: any = useNavigation();
   const [usuarioActual, setUsuarioActual] = useState<any>(null);
-
-  // ✅ ESTADOS NUEVOS DE LA VERSIÓN 2 (MEJORAS VISUALES)
   const [mostrarModalEditarConductor, setMostrarModalEditarConductor] = useState(false);
   const [mostrarModalMapa, setMostrarModalMapa] = useState(false);
-  const [rutaSeleccionada, setRutaSeleccionada] = useState<any>(null);
   const [misRutas, setMisRutas] = useState<any[]>([]);
+  const [rutasHistorial, setRutasHistorial] = useState<any[]>([]);
   const [cargando, setCargando] = useState(false);
   const [rutasCargando, setRutasCargando] = useState<number[]>([]);
+  const [fotosConductores, setFotosConductores] = useState<{[key: string]: string}>({});
+  
+  // NUEVOS ESTADOS PARA FOTO Y RESERVAS
+  const [fotoPerfil, setFotoPerfil] = useState<string | null>(null);
+  const [subiendoFoto, setSubiendoFoto] = useState<boolean>(false);
+  const [misReservas, setMisReservas] = useState<any[]>([]);
+  const [rutaParaReservar, setRutaParaReservar] = useState<any>(null);;
+
   const mapRef = useRef<MapView>(null);
   const mapRefs = useRef<Record<number, MapView | null>>({});
 
-  // ✅ DATOS DE EJEMPLO (V1 + V2)
+  // Inicializar verificación de rutas expiradas
+  useEffect(() => {
+    const intervalo = Almacenamiento.inicializarVerificacionRutas();
+    
+    return () => {
+      if (intervalo) clearInterval(intervalo);
+    };
+  }, []);
+
+  const formatarDistancia = (metros: number): string => {
+    if (metros < 1000) return `${Math.round(metros)} m`;
+    return `${(metros / 1000).toFixed(1)} km`;
+  };
+
+  const formatarDuracion = (segundos: number): string => {
+    const minutos = Math.round(segundos / 60);
+    if (minutos < 60) return `${minutos} min`;
+    const horas = Math.floor(minutos / 60);
+    const minsRestantes = minutos % 60;
+    return minsRestantes > 0 ? `${horas}h ${minsRestantes}min` : `${horas}h`;
+  };
+  
   const rutasEjemplo = [
     {
       id: 1,
@@ -229,7 +252,383 @@ export default function PantallaPrincipal() {
     }
   ];
 
-  // ✅ USE EFFECTS DE LA VERSIÓN 1 (BASE DE DATOS)
+  // NUEVAS FUNCIONES PARA FOTO DE PERFIL
+  const cargarFotoPerfil = async () => {
+    try {
+      console.log('🔄 Intentando cargar foto de perfil...');
+      const usuario = await Almacenamiento.obtenerUsuarioActual();
+      
+      if (!usuario || !usuario.uid) {
+        console.log('❌ No hay usuario logueado');
+        setFotoPerfil(null);
+        return;
+      }
+
+      console.log('👤 Usuario encontrado:', usuario.uid);
+
+      // ✅ PRIMERO: Intentar cargar desde la propiedad del usuario (Base64)
+      if (usuario.fotoPerfil) {
+        console.log('✅ Foto encontrada en objeto usuario (Base64)');
+        setFotoPerfil(usuario.fotoPerfil);
+        return;
+      }
+
+      // ✅ SEGUNDO: Si no está en el usuario, intentar desde Realtime Database
+      console.log('🔍 Foto no encontrada en usuario, buscando en Realtime Database...');
+      const fotoBase64 = await Almacenamiento.obtenerFotoPerfil(usuario.uid);
+      
+      if (fotoBase64) {
+        console.log('✅ Foto encontrada en Realtime Database (Base64)');
+        
+        // Actualizar el usuario con la Base64 obtenida
+        const usuarioActualizado = {
+          ...usuario,
+          fotoPerfil: fotoBase64
+        };
+        
+        await Almacenamiento.actualizarUsuario(usuarioActualizado);
+        setUsuarioActual(usuarioActualizado);
+        setFotoPerfil(fotoBase64);
+      } else {
+        console.log('📸 No se encontró foto en Realtime Database');
+        setFotoPerfil(null);
+      }
+      
+    } catch (error: any) {
+      console.log('❌ Error cargando foto de perfil:', error.message);
+      setFotoPerfil(null);
+    }
+  };
+
+  const seleccionarFoto = async () => {
+    try {
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Permiso necesario', 'Necesitas permitir el acceso a la galería para cambiar tu foto.');
+        return;
+      }
+
+      const resultado = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.8,
+      });
+
+      if (!resultado.canceled && resultado.assets && resultado.assets[0]) {
+        await subirFotoPerfil(resultado.assets[0].uri);
+      }
+    } catch (error) {
+      console.error('Error seleccionando foto:', error);
+      Alert.alert('Error', 'No se pudo seleccionar la imagen');
+    }
+  };
+
+  const tomarFoto = async () => {
+    try {
+      const { status } = await ImagePicker.requestCameraPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Permiso necesario', 'Necesitas permitir el acceso a la cámara para tomar una foto.');
+        return;
+      }
+
+      const resultado = await ImagePicker.launchCameraAsync({
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.8,
+      });
+
+      if (!resultado.canceled && resultado.assets && resultado.assets[0]) {
+        await subirFotoPerfil(resultado.assets[0].uri);
+      }
+    } catch (error) {
+      console.error('Error tomando foto:', error);
+      Alert.alert('Error', 'No se pudo tomar la foto');
+    }
+  };  
+
+  
+
+  const subirFotoPerfil = async (uri: string) => {
+    try {
+      setSubiendoFoto(true);
+      console.log('📸 Iniciando subida de foto a Realtime Database...');
+      
+      // Usar la nueva función que guarda en Realtime Database
+      await Almacenamiento.subirFotoPerfil(uri);
+      
+      // Recargar la foto
+      await cargarFotoPerfil();
+      
+      Alert.alert('✅ Éxito', 'Foto de perfil actualizada correctamente');
+      
+    } catch (error: any) {
+      console.error('❌ Error subiendo foto:', error);
+      
+      let mensajeError = 'No se pudo subir la foto';
+      
+      if (error.message) {
+        mensajeError = error.message;
+      }
+      
+      Alert.alert('❌ Error', mensajeError);
+    } finally {
+      setSubiendoFoto(false);
+    }
+  };
+
+const eliminarFotoPerfil = async () => {
+  try {
+    const usuario = await Almacenamiento.obtenerUsuarioActual();
+    if (!usuario?.uid) return;
+
+    const storage = getStorage();
+    const fotoRef = storageRef(storage, `perfiles/${usuario.uid}/foto-perfil.jpg`);
+    
+    // Eliminar de Storage
+    await deleteObject(fotoRef);
+    
+    // Actualizar usuario (eliminar fotoPerfil)
+    const usuarioActualizado = {
+      ...usuario,
+      fotoPerfil: undefined
+    };
+    
+    await Almacenamiento.actualizarUsuario(usuarioActualizado);
+    setUsuarioActual(usuarioActualizado);
+    setFotoPerfil(null);
+    
+    Alert.alert('✅ Foto eliminada');
+  } catch (error: any) {
+    if (error.code === 'storage/object-not-found') {
+      // La foto ya no existe, pero igual actualizamos el usuario
+      const usuario = await Almacenamiento.obtenerUsuarioActual();
+      if (usuario?.uid) {
+        const usuarioActualizado = { ...usuario, fotoPerfil: undefined };
+        await Almacenamiento.actualizarUsuario(usuarioActualizado);
+        setUsuarioActual(usuarioActualizado);
+        setFotoPerfil(null);
+      }
+      Alert.alert('✅ Foto eliminada');
+    } else {
+      console.error('Error eliminando foto:', error);
+      Alert.alert('Error', 'No se pudo eliminar la foto');
+    }
+  }
+};
+  const mostrarOpcionesFoto = () => {
+    Alert.alert(
+      'Cambiar foto de perfil',
+      'Selecciona una opción',
+      [
+        {
+          text: 'Tomar foto',
+          onPress: tomarFoto,
+        },
+        {
+          text: 'Elegir de galería',
+          onPress: seleccionarFoto,
+        },
+        {
+          text: 'Cancelar',
+          style: 'cancel',
+        },
+      ]
+    );
+  };
+
+  // NUEVAS FUNCIONES PARA RESERVAS
+  const manejarReservar = (ruta: any) => {
+    const nombreUsuarioCompleto = obtenerNombreCompletoConductor();
+    if (ruta.conductor === nombreUsuarioCompleto) {
+      Alert.alert(
+        'Acción no permitida',
+        'No puedes reservar tu propia ruta. Esta es una ruta que tú publicaste.',
+        [{ text: 'Entendido', style: 'cancel' }]
+      );
+      return;
+    }
+
+    const tieneReservaActiva = misReservas.some(reserva => 
+      reserva.rutaId === ruta.id && reserva.estado === 'confirmada'
+    );
+
+    if (tieneReservaActiva) {
+      Alert.alert(
+        'Reserva Duplicada',
+        `Ya tienes una reserva activa para:\n\n` +
+        `${ruta.origen} hacia ${ruta.destino}\n` +
+        `Conductor: ${ruta.conductor}\n` +
+        `Hora: ${ruta.horaSalida}\n\n` +
+        `Puedes gestionar tu reserva en la pestaña "Mis Reservas".`,
+        [
+          { 
+            text: 'Ver Mis Reservas', 
+            onPress: () => setPestañaActiva('reservas')
+          },
+          { 
+            text: 'Entendido', 
+            style: 'cancel' 
+          }
+        ]
+      );
+      return;
+    }
+
+    setRutaParaReservar(ruta);
+    setMostrarModalReserva(true);
+    animarModal();
+  };
+  
+  const confirmarReserva = async () => {
+    try {
+      if (!rutaParaReservar) {
+        Alert.alert('Error', 'No se pudo encontrar la información de la ruta');
+        return;
+      }
+      
+      if (rutaParaReservar.asientosDisponibles <= 0) {
+        Alert.alert('Error', 'No hay asientos disponibles en esta ruta');
+        return;
+      }
+
+      const reserva = {
+        id: Date.now().toString(),
+        rutaId: rutaParaReservar.id,
+        conductor: rutaParaReservar.conductor,
+        origen: rutaParaReservar.origen,
+        destino: rutaParaReservar.destino,
+        horaSalida: rutaParaReservar.horaSalida,
+        precio: rutaParaReservar.precio,
+        fechaReserva: new Date().toISOString(),
+        estado: 'confirmada',
+        telefonoConductor: rutaParaReservar.telefono,
+        modeloCarro: rutaParaReservar.modeloCarro,
+        colorCarro: rutaParaReservar.colorCarro,
+        placa: rutaParaReservar.placa,
+        asientosDisponibles: rutaParaReservar.asientosDisponibles,
+        rating: rutaParaReservar.rating,
+        pasajeroId: usuarioActual?.uid,
+        pasajeroEmail: usuarioActual?.email
+      };
+
+      await Almacenamiento.guardarReserva(reserva);
+      
+      const nuevosAsientos = rutaParaReservar.asientosDisponibles - 1;
+      await Almacenamiento.actualizarAsientosRuta(rutaParaReservar.id, nuevosAsientos);
+
+      setMisReservas(prev => [reserva, ...prev]);
+      
+      setRutasDisponibles(prev => 
+        prev.map(ruta => 
+          ruta.id === rutaParaReservar.id 
+            ? { ...ruta, asientosDisponibles: nuevosAsientos }
+            : ruta
+        )
+      );
+
+      setMostrarModalReserva(false);
+      setRutaParaReservar(null);
+      
+      Alert.alert(
+        '¡Reserva Confirmada!', 
+        `Has reservado exitosamente tu viaje. Asientos restantes: ${nuevosAsientos}`,
+        [
+          { 
+            text: 'Ver Mis Reservas', 
+            onPress: () => setPestañaActiva('reservas')
+          },
+        ]
+      );
+    } catch (error: any) {
+      console.error('Error confirmando reserva:', error);
+      
+      if (error.message.includes('Ya tienes una reserva activa')) {
+        Alert.alert(
+          'Reserva Duplicada',
+          error.message,
+          [
+            { 
+              text: 'Ver Mis Reservas', 
+              onPress: () => {
+                setMostrarModalReserva(false);
+                setRutaParaReservar(null);
+                setPestañaActiva('reservas');
+              }
+            },
+            { 
+              text: 'Entendido', 
+              style: 'cancel' 
+            }
+          ]
+        );
+      } else {
+        Alert.alert('Error', 'No se pudo completar la reserva');
+      }
+    }
+  };
+
+  const cargarMisReservas = async () => {
+    try {
+      const reservas = await Almacenamiento.obtenerMisReservas();
+      setMisReservas(reservas);
+      console.log('Reservas cargadas:', reservas.length);
+      
+      reservas.forEach(reserva => {
+        console.log(`Reserva: ${reserva.rutaId} - ${reserva.origen} → ${reserva.destino}`);
+      });
+    } catch (error) {
+      console.error('Error cargando reservas:', error);
+    }
+  };
+
+  const cancelarReserva = async (reservaId: string) => {
+    Alert.alert(
+      'Cancelar Reserva',
+      '¿Estás seguro de que deseas cancelar esta reserva?',
+      [
+        { text: 'Mantener', style: 'cancel' },
+        { 
+          text: 'Cancelar Reserva', 
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              const reserva = misReservas.find(r => r.id === reservaId);
+              
+              await Almacenamiento.eliminarReserva(reservaId);
+              
+              if (reserva) {
+                const rutaActual = rutasDisponibles.find(r => r.id === reserva.rutaId);
+                if (rutaActual) {
+                  const nuevosAsientos = rutaActual.asientosDisponibles + 1;
+                  
+                  // Actualizar en Firebase
+                  await Almacenamiento.actualizarAsientosRuta(reserva.rutaId, nuevosAsientos);
+                  
+                  // Actualizar estado local
+                  setRutasDisponibles(prev => 
+                    prev.map(ruta => 
+                      ruta.id === reserva.rutaId 
+                        ? { ...ruta, asientosDisponibles: nuevosAsientos }
+                        : ruta
+                    )
+                  );
+                }
+              }
+              
+              setMisReservas(prev => prev.filter(r => r.id !== reservaId));
+              
+              Alert.alert('Reserva Cancelada', 'Tu reserva ha sido cancelada exitosamente');
+            } catch (error) {
+              console.error('Error cancelando reserva:', error);
+              Alert.alert('Error', 'No se pudo cancelar la reserva');
+            }
+          }
+        }
+      ]
+    );
+  };
+
   useEffect(() => {
     const timer = setTimeout(() => {
       setMostrarBannerConductor(false);
@@ -238,89 +637,203 @@ export default function PantallaPrincipal() {
   }, []);
 
   useEffect(() => {
-    const inicializar = async () => {
-      await cargarDatosUsuario();
-      await inicializarRutas();
-    };
-    inicializar();
-  }, []);
-
-  // ✅ FUNCIÓN CRÍTICA V1 - CARGA DATOS DESDE ALMACENAMIENTO (CORREGIDA)
-  const cargarDatosUsuario = async () => {
-    try {
-      const usuario = await Almacenamiento.obtenerUsuarioActual();
-      setUsuarioActual(usuario); // ✅ Guardar en estado local
-      
-      if (!usuario) return;
-
-      const conductor = await Almacenamiento.obtenerConductor();
-
-      console.log('Usuario actual:', usuario.email);
-      console.log('Conductor obtenido:', conductor);
-
-      if (conductor) {
-        setConductorRegistrado(true);
-        setInfoConductor(conductor);
-        cargarMisRutas();
-      } else {
-        setConductorRegistrado(false);
-        setInfoConductor(null);
-      }
-    } catch (error) {
-      console.error('Error cargando datos usuario:', error);
+    if (pestañaActiva === 'conductor' && conductorRegistrado) {
+      cargarRutasDelConductor();
     }
+    if (pestañaActiva === 'reservas') {
+      cargarMisReservas();
+    }
+  }, [pestañaActiva, conductorRegistrado]);
+
+  const recargarTodo = async () => {
+    await cargarDatosUsuario();
+    await inicializarRutas(true);
   };
 
-  // ✅ FUNCIONES DE RUTAS MEJORADAS (V2)
-  const inicializarRutas = async () => {
-    setCargando(true);
+  // Cargar datos del usuario y rutas
+  const cargarDatosUsuario = async () => {
     try {
-      const rutasConRutasReales = await Promise.all(
-        rutasEjemplo.map(async (ruta) => {
-          try {
-            const origen: [number, number] = [ruta.coordenadas.origen.longitude, ruta.coordenadas.origen.latitude];
-            const destino: [number, number] = [ruta.coordenadas.destino.longitude, ruta.coordenadas.destino.latitude];
-            
-            const resultado = await ORService.obtenerRuta(origen, destino);
-            
-            return {
-              ...ruta,
-              ruta: resultado.coordinates,
-              distancia: resultado.distance,
-              duracion: resultado.duration,
-              distanciaTexto: formatarDistancia(resultado.distance),
-              duracionTexto: formatarDuracion(resultado.duration)
-            };
-          } catch (error) {
-            console.error(`Error cargando ruta ${ruta.id}:`, error);
-            return ruta;
+      setCargando(true);
+
+      const usuario = await Almacenamiento.obtenerUsuarioActual();
+      setUsuarioActual(usuario);
+      if (!usuario) {
+        setCargando(false);
+        return;
+      }
+
+      const conductor = await Almacenamiento.obtenerConductor();
+      if (!conductor) {
+        setConductorRegistrado(false);
+        setInfoConductor(null);
+        setMisRutas([]);
+        setRutasHistorial([]);
+        setCargando(false);
+        return;
+      }
+      setConductorRegistrado(true);
+      setInfoConductor(conductor);
+
+      const { activas, historial } = await Almacenamiento.obtenerRutasConductor();
+      setMisRutas(activas);
+      setRutasHistorial(historial);
+
+      const unsubscribe = Almacenamiento.escucharRutasDisponibles((rutasFirebase: any[]) => {
+        let rutasProcesadas: any[] = [];
+
+        if (rutasFirebase && rutasFirebase.length > 0) {
+          rutasProcesadas = rutasFirebase.map((ruta: any) => ({
+            ...ruta,
+            distanciaTexto: ruta.distanciaTexto || formatarDistancia(ruta.distancia || 0),
+            duracionTexto: ruta.duracionTexto || formatarDuracion(ruta.duracion || 0),
+            horaSalida: ruta.horaSalida || (ruta.hora_salida ? 
+              new Date(ruta.hora_salida).toLocaleTimeString('en-US', {
+                hour: '2-digit', minute: '2-digit', hour12: true
+              }) : '07:30 AM'
+            )
+          }));
+        } else {
+          rutasProcesadas = rutasEjemplo.map(ruta => ({
+            ...ruta,
+            distanciaTexto: formatarDistancia(ruta.distancia || 3500),
+            duracionTexto: formatarDuracion(ruta.duracion || 900)
+          }));
+        }
+
+        setRutasDisponibles(rutasProcesadas);
+
+        rutasProcesadas.forEach((ruta: any) => {
+          if (!ruta.ruta) {
+            cargarRuta(ruta.id).catch(() => {});
           }
-        })
-      );
-      setRutasDisponibles(rutasConRutasReales);
+        });
+      });
+
+      return unsubscribe;
+
     } catch (error) {
-      console.error('Error inicializando rutas:', error);
-      setRutasDisponibles(rutasEjemplo);
+      console.error('Error cargando datos usuario:', error);
+      const rutasError = rutasEjemplo.map(ruta => ({
+        ...ruta,
+        distanciaTexto: formatarDistancia(3500),
+        duracionTexto: formatarDuracion(900)
+      }));
+      setRutasDisponibles(rutasError);
     } finally {
       setCargando(false);
     }
   };
 
-  const cargarRuta = async (rutaId: number) => {
+  const cargarRutasDelConductor = async () => {
+    try {
+      const { activas, historial } = await Almacenamiento.obtenerRutasConductor();
+      setMisRutas(activas);
+      setRutasHistorial(historial);
+    } catch (error) {
+      console.error('Error cargando rutas del conductor:', error);
+      setMisRutas([]);
+      setRutasHistorial([]);
+    }
+  };
+
+  const inicializarRutas = async (forzarRecarga: boolean = false) => {
+    setCargando(true);
+    try {
+      console.log('🔄 Inicializando rutas...');
+      
+      if (forzarRecarga) {
+        await Almacenamiento.cacheRutas.limpiar();
+      }
+
+      const rutasFirebase = await Almacenamiento.obtenerRutasDisponibles();
+      console.log('📊 Rutas desde Firebase:', rutasFirebase.length);
+
+      let rutasProcesadas: any[] = [];
+
+      if (rutasFirebase.length > 0) {
+        rutasProcesadas = rutasFirebase.map((ruta: any) => ({
+          ...ruta,
+          distanciaTexto: ruta.distanciaTexto || formatarDistancia(ruta.distancia || 0),
+          duracionTexto: ruta.duracionTexto || formatarDuracion(ruta.duracion || 0),
+          horaSalida: ruta.horaSalida || (ruta.hora_salida ? 
+            new Date(ruta.hora_salida).toLocaleTimeString('en-US', {
+              hour: '2-digit', minute: '2-digit', hour12: true
+            }) : '07:30 AM'
+          )
+        }));
+        console.log('✅ Rutas Firebase procesadas');
+      } else {
+        console.log('🔄 No hay rutas en Firebase, usando ejemplos');
+        rutasProcesadas = rutasEjemplo.map(ruta => ({
+          ...ruta,
+          distanciaTexto: formatarDistancia(ruta.distancia || 3500),
+          duracionTexto: formatarDuracion(ruta.duracion || 900)
+        }));
+      }
+
+      setRutasDisponibles(rutasProcesadas);
+      
+      setTimeout(() => {
+        rutasProcesadas.forEach(ruta => {
+          if (!ruta.ruta) {
+            cargarRuta(ruta.id);
+          }
+        });
+      }, 100);
+
+    } catch (error) {
+      console.error('❌ Error cargando rutas:', error);
+      const rutasError = rutasEjemplo.map(ruta => ({
+        ...ruta,
+        distanciaTexto: formatarDistancia(3500),
+        duracionTexto: formatarDuracion(900)
+      }));
+      setRutasDisponibles(rutasError);
+    } finally {
+      setCargando(false);
+    }
+  };
+
+  useEffect(() => {
+    const unsubscribe = Almacenamiento.escucharRutasDisponibles((rutasFirebase) => {
+      const rutasProcesadas = rutasFirebase.map(ruta => ({
+        ...ruta,
+        distanciaTexto: ruta.distanciaTexto || formatarDistancia(ruta.distancia || 0),
+        duracionTexto: ruta.duracionTexto || formatarDuracion(ruta.duracion || 0),
+      }));
+
+      setRutasDisponibles(rutasProcesadas);
+
+      rutasProcesadas.forEach(ruta => {
+        if (!ruta.ruta) cargarRuta(ruta.id);
+      });
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  const cargarRuta = async (rutaId: any): Promise<any> => {
     if (rutasCargando.includes(rutaId)) return null;
     
     setRutasCargando(prev => [...prev, rutaId]);
-    const ruta = rutasDisponibles.find(r => r.id === rutaId);
-    if (!ruta) {
-      setRutasCargando(prev => prev.filter(id => id !== rutaId));
-      return null;
-    }
-
+    
     try {
+      const ruta = rutasDisponibles.find(r => r.id === rutaId);
+      if (!ruta) {
+        setRutasCargando(prev => prev.filter(id => id !== rutaId));
+        return null;
+      }
+
+      if (ruta.ruta) {
+        setRutasCargando(prev => prev.filter(id => id !== rutaId));
+        return ruta;
+      }
+
       const origen: [number, number] = [ruta.coordenadas.origen.longitude, ruta.coordenadas.origen.latitude];
       const destino: [number, number] = [ruta.coordenadas.destino.longitude, ruta.coordenadas.destino.latitude];
       
       const resultado = await ORService.obtenerRuta(origen, destino);
+      
       const rutaActualizada = {
         ...ruta,
         ruta: resultado.coordinates,
@@ -329,9 +842,13 @@ export default function PantallaPrincipal() {
         distanciaTexto: formatarDistancia(resultado.distance),
         duracionTexto: formatarDuracion(resultado.duration)
       };
-
-      setRutasDisponibles(prev => prev.map(r => r.id === rutaId ? rutaActualizada : r));
+      
+      setRutasDisponibles(prev => prev.map(r => 
+        r.id === rutaId ? rutaActualizada : r
+      ));
+      
       return rutaActualizada;
+      
     } catch (error) {
       console.error(`Error cargando ruta ${rutaId}:`, error);
       return null;
@@ -340,28 +857,39 @@ export default function PantallaPrincipal() {
     }
   };
 
-  // ✅ FUNCIONES DE NEGOCIO V1 (BASE DE DATOS)
-  const cargarMisRutas = () => {
-    const rutasConductor = [
-      {
-        id: 1001,
-        origen: 'Centro Histórico',
-        destino: 'Campus PUCE',
-        horaSalida: '07:30 AM',
-        asientosDisponibles: 3,
-        precio: '$2.50',
-        pasajerosConfirmados: 2,
-        estado: 'activa',
-        coordenadas: {
-          origen: { latitude: -0.2200, longitude: -78.5125 },
-          destino: { latitude: -0.1990, longitude: -78.4833 },
+  const escucharMisRutas = async () => {
+    try {
+      const conductor = await Almacenamiento.obtenerConductor();
+      if (!conductor) return;
+
+      const rutasQuery = query(
+        ref(db, "rutas"),
+        orderByChild("conductor_id"),
+        equalTo(conductor.id)
+      );
+
+      const unsubscribe = onValue(rutasQuery, (snapshot) => {
+        if (snapshot.exists()) {
+          const data = snapshot.val();
+
+          const rutas = Object.entries(data).map(([id, ruta]) => ({
+            id,
+            ...(typeof ruta === "object" && ruta !== null ? ruta : {})
+          }));
+
+          setMisRutas(rutas);
+        } else {
+          setMisRutas([]);
         }
-      }
-    ];
-    setMisRutas(rutasConductor);
+      });
+
+      return unsubscribe;
+
+    } catch (error) {
+      console.error("Error escuchando mis rutas:", error);
+    }
   };
 
-  // ✅ FUNCIONES DE MODALES V1 + V2
   const animarModal = () => {
     animacionModal.setValue(0);
     Animated.spring(animacionModal, {
@@ -372,10 +900,28 @@ export default function PantallaPrincipal() {
     }).start();
   };
 
-  const manejarReservar = () => {
-    setMostrarModalReserva(true);
-    animarModal();
-  };
+  const [cargandoUsuario, setCargandoUsuario] = useState(true);
+  const [cargandoRutas, setCargandoRutas] = useState(true);
+
+  useEffect(() => {
+    (async () => {
+      setCargandoUsuario(true);
+      await cargarDatosUsuario();
+      await cargarFotoPerfil();
+      await cargarMisReservas();
+      setCargandoUsuario(false);
+    })();
+  }, []);
+
+  useEffect(() => {
+    (async () => {
+      setCargandoRutas(true);
+      await inicializarRutas();
+      setCargandoRutas(false);
+    })();
+  }, []);
+
+  const cargandoTotal = cargandoUsuario || cargandoRutas;
 
   const manejarCerrarSesion = () => {
     setMostrarModalCerrarSesion(true);
@@ -387,18 +933,16 @@ export default function PantallaPrincipal() {
     animarModal();
   };
 
-  // ✅ FUNCIÓN CRÍTICA V1 - CERRAR SESIÓN CON BASE DE DATOS (CORREGIDA)
   const cerrarSesion = async () => {
     try {
       await Almacenamiento.cerrarSesion();
       setMostrarModalCerrarSesion(false);
       setConductorRegistrado(false);
       setInfoConductor(null);
-      setUsuarioActual(null); // ✅ Limpiar estado local también
+      setUsuarioActual(null); 
       router.replace('/login');
     } catch (error) {
       console.error('Error al cerrar sesión:', error);
-      // Forzar navegación incluso si hay error
       setMostrarModalCerrarSesion(false);
       setConductorRegistrado(false);
       setInfoConductor(null);
@@ -412,14 +956,22 @@ export default function PantallaPrincipal() {
     setMostrarModalCerrarSesion(false);
     setMostrarModalEditarConductor(false);
     setMostrarModalMapa(false);
+    setRutaParaReservar(null);
   };
 
-  // ✅ FUNCIONES DE MAPAS V2
+  // FUNCIONES DE MAPAS
   const verRutaCompleta = async (ruta: any) => {
-    let rutaActualizada = ruta.ruta ? ruta : await cargarRuta(ruta.id) || ruta;
-    const desdeState = rutasDisponibles.find(r => r.id === ruta.id);
-    if (desdeState) rutaActualizada = desdeState;
+    if (ruta.ruta) {
+      setRutaSeleccionada(ruta);
+      setMostrarModalMapa(true);
+      animarModal();
+      return;
+    }
 
+    await cargarRuta(ruta.id);
+    
+    const rutaActualizada = rutasDisponibles.find(r => r.id === ruta.id) || ruta;
+    
     setRutaSeleccionada(rutaActualizada);
     setMostrarModalMapa(true);
     animarModal();
@@ -452,13 +1004,12 @@ export default function PantallaPrincipal() {
     );
   };
 
-  // ✅ FUNCIÓN V1 - OBTENER NOMBRE CONDUCTOR
+  //OBTENER NOMBRE CONDUCTOR
   const obtenerNombreCompletoConductor = () => {
-    if (infoConductor) return `${infoConductor.nombre}`;
-    return 'Nombre no disponible';
+    if (!infoConductor) return "";
+    return `${infoConductor.nombres ?? ""} ${infoConductor.apellidos ?? ""}`;
   };
 
-  // ✅ FUNCIONES NUEVAS V2
   const renderStars = (rating: number) => {
     return (
       <View style={styles.starsContainer}>
@@ -469,26 +1020,86 @@ export default function PantallaPrincipal() {
   };
 
   const abrirWhatsApp = (numero: string) => {
-    let numeroLimpio = numero.replace(/\D/g, '');
-    
-    if (numeroLimpio.length === 9) numeroLimpio = '593' + numeroLimpio;
-    else if (numeroLimpio.length === 10 && numeroLimpio.startsWith('0')) {
-      numeroLimpio = '593' + numeroLimpio.substring(1);
+    try {
+      console.log('Número original:', numero);
+      
+      let numeroLimpio = numero.replace(/\D/g, '');
+      console.log('Número limpio:', numeroLimpio);
+      
+      const transformaciones = [
+        { condicion: (n: string) => n.length === 13 && n.startsWith('5930'), accion: (n: string) => '593' + n.substring(4) },
+        { condicion: (n: string) => n.length === 9 && n.startsWith('9'), accion: (n: string) => '593' + n },
+        { condicion: (n: string) => n.length === 10 && n.startsWith('0'), accion: (n: string) => '593' + n.substring(1) },
+        { condicion: (n: string) => n.length === 10 && n.startsWith('9'), accion: (n: string) => '593' + n.substring(0, 9) },
+        { condicion: (n: string) => n.length === 12 && n.startsWith('5939'), accion: (n: string) => n },
+      ];
+      
+      let numeroTransformado = numeroLimpio;
+      for (const transform of transformaciones) {
+        if (transform.condicion(numeroLimpio)) {
+          numeroTransformado = transform.accion(numeroLimpio);
+          console.log('Transformación aplicada:', numeroLimpio, '→', numeroTransformado);
+          break;
+        }
+      }
+      
+      const regexValidacion = /^5939\d{8}$/;
+      if (!regexValidacion.test(numeroTransformado)) {
+        Alert.alert(
+          'Número inválido', 
+          `No se pudo convertir a formato válido.\n\nOriginal: ${numero}\nLimpio: ${numeroLimpio}\nTransformado: ${numeroTransformado}\n\nFormato esperado: 593912345678`
+        );
+        return;
+      }
+      
+      console.log('Número final para WhatsApp:', numeroTransformado);
+      
+      const url = `https://wa.me/${numeroTransformado}`;
+      console.log('URL de WhatsApp:', url);
+      
+      Linking.openURL(url).catch(err => {
+        console.error('Error al abrir WhatsApp:', err);
+        Alert.alert('Error', 'No se pudo abrir WhatsApp. Verifica que esté instalado.');
+      });
+      
+    } catch (error) {
+      console.error('Error en abrirWhatsApp:', error);
+      Alert.alert('Error', 'Ocurrió un error inesperado al intentar abrir WhatsApp');
     }
-    
-    if (/^593[2-9][0-9]{8}$/.test(numeroLimpio)) {
-      const url = `https://wa.me/${numeroLimpio}`;
-      Linking.openURL(url).catch(err => 
-        console.error('Error al abrir WhatsApp:', err)
-      );
-    } else {
-      Alert.alert('Número inválido', `Formato incorrecto: ${numero}`);
-    }
+  };
+
+  const editarRuta = (ruta: any) => {
+    router.push({
+      pathname: '/crear-ruta',
+      params: { id: ruta.id },
+    });
+  };
+
+  const eliminarRuta = (idRuta: string) => {
+    Alert.alert(
+      'Eliminar Ruta',
+      '¿Estás seguro de que deseas eliminar esta ruta?',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        { 
+          text: 'Eliminar', 
+          style: 'destructive', 
+          onPress: async () => {
+            try {
+              await Almacenamiento.eliminarRuta(idRuta);
+              await cargarRutasDelConductor();
+            } catch (error) {
+              console.error('Error eliminando ruta:', error);
+            }
+          } 
+        }
+      ]
+    );
   };
 
   const rutasFiltradas = filtrarRutas();
 
-  // ✅ RENDERIZADO CON DISEÑO V2 Y FUNCIONALIDAD V1
+  // RENDERIZADO 
   return (
     <View style={styles.contenedor}>
       {/* Fondo con gradiente V2 */}
@@ -559,7 +1170,7 @@ export default function PantallaPrincipal() {
               <Text style={styles.tituloSeccion}>Rutas Disponibles</Text>
               <TouchableOpacity 
                 style={styles.botonRecargar}
-                onPress={inicializarRutas}
+                onPress={() => inicializarRutas(true)}
                 disabled={cargando}
               >
                 <Text style={styles.textoBotonRecargar}>
@@ -569,19 +1180,23 @@ export default function PantallaPrincipal() {
             </View>
             
             {rutasFiltradas.map((ruta) => (
-              <View key={ruta.id} style={styles.tarjetaRuta}>
+              <TouchableOpacity
+                key={ruta.id || `ruta-${ruta.conductor}-${ruta.origen}`}
+                onPress={() => setRutaSeleccionada(ruta)}
+                style={styles.tarjetaRuta}
+              >
                 {/* Información del Conductor V1 + V2 */}
                 <View style={styles.encabezadoRuta}>
                   <View style={styles.infoConductor}>
                     <View style={styles.avatarConductor}>
-                      <User size={16} color="#FFFFFF" />
+                        <Car size={18} color="#FFFFFF" />
                     </View>
                     <View>
                       <Text style={styles.nombreConductor}>{ruta.conductor}</Text>
                       <Text style={styles.infoVehiculo}>
                         {ruta.modeloCarro} • {ruta.colorCarro} • {ruta.placa}
                       </Text>
-                      {/* WhatsApp V2 */}
+
                       <TouchableOpacity 
                         style={styles.whatsappButton}
                         onPress={() => abrirWhatsApp(ruta.telefono)}
@@ -590,11 +1205,12 @@ export default function PantallaPrincipal() {
                       </TouchableOpacity>
                     </View>
                   </View>
+
                   <View style={styles.ratingContainer}>
                     {renderStars(ruta.rating)}
                   </View>
                 </View>
-                {/* Ruta */}
+
                 {/* Ruta */}
                 <View style={styles.rutaContainer}>
                   <View style={styles.puntoRuta}>
@@ -614,7 +1230,7 @@ export default function PantallaPrincipal() {
                   </View>
                 </View>
 
-                {/* Detalles de la Ruta Mejorados */}
+                {/* Detalles de la Ruta */}
                 <View style={styles.detallesRuta}>
                   <View style={styles.filaDetalle}>
                     <Clock size={16} color="#00B0FF" />
@@ -623,12 +1239,19 @@ export default function PantallaPrincipal() {
                       <Text style={styles.textoInfoRuta}>• {ruta.duracionTexto}</Text>
                     )}
                   </View>
-                  
+
                   <View style={styles.filaDetalle}>
                     <Users size={16} color="#00B0FF" />
-                    <Text style={styles.textoDetalle}>{ruta.asientosDisponibles} asientos disponibles</Text>
+                    <Text style={[
+                      styles.textoDetalle,
+                      ruta.asientosDisponibles <= 0 && styles.textoSinCupos
+                    ]}>
+                      {ruta.asientosDisponibles <= 0 
+                        ? 'Sin cupos disponibles' 
+                        : `${ruta.asientosDisponibles} asientos disponibles`
+                      }
+                    </Text>
                   </View>
-                  
                   <View style={styles.filaDetalle}>
                     <DollarSign size={16} color="#00B0FF" />
                     <Text style={styles.textoDetalle}>{ruta.precio} por persona</Text>
@@ -637,8 +1260,9 @@ export default function PantallaPrincipal() {
                     )}
                   </View>
                 </View>
+                
 
-                {/* Mapa Interactivo V2 */}
+                {/* Mapa Interactivo  */}
                 <View style={styles.contenedorMapa}>
                   {rutasCargando.includes(ruta.id) ? (
                     <View style={styles.mapaCargando}>
@@ -690,7 +1314,7 @@ export default function PantallaPrincipal() {
                   </View>
                 </View>
 
-                {/* Botones de Acción V1 + V2 */}
+                {/* Botones de Acción  */}
                 <View style={styles.contenedorBotones}>
                   <TouchableOpacity 
                     style={styles.botonSecundario}
@@ -700,29 +1324,81 @@ export default function PantallaPrincipal() {
                     <Text style={styles.textoBotonSecundario}>Abrir en Maps</Text>
                   </TouchableOpacity>
                   
-                  <TouchableOpacity 
-                    style={styles.botonReservar}
-                    onPress={manejarReservar}
+                  {/* SOLO MOSTRAR BOTÓN RESERVAR SI NO ES SU PROPIA RUTA */}
+                  {ruta.conductor !== obtenerNombreCompletoConductor() && (
+                    <TouchableOpacity 
+                    style={[
+                      styles.botonReservar,
+                      (misReservas.some(reserva => reserva.rutaId === ruta.id && reserva.estado === 'confirmada') || 
+                      ruta.asientosDisponibles <= 0) && 
+                      styles.botonReservarDeshabilitado
+                    ]}
+                    onPress={() => manejarReservar(ruta)}
+                    disabled={misReservas.some(reserva => reserva.rutaId === ruta.id && reserva.estado === 'confirmada') || 
+                              ruta.asientosDisponibles <= 0}
                   >
-                    <Text style={styles.textoBotonReservar}>Reservar Viaje</Text>
+                    <Text style={[
+                      styles.textoBotonReservar,
+                      (misReservas.some(reserva => reserva.rutaId === ruta.id && reserva.estado === 'confirmada') || 
+                      ruta.asientosDisponibles <= 0) && 
+                      styles.textoBotonReservarDeshabilitado
+                    ]}>
+                      {misReservas.some(reserva => reserva.rutaId === ruta.id && reserva.estado === 'confirmada') 
+                        ? 'Ya Reservado' 
+                        : ruta.asientosDisponibles <= 0
+                          ? 'Sin Cupos'
+                          : 'Reservar Viaje'
+                      }
+                    </Text>
                   </TouchableOpacity>
+                  )}
+                  
+                  {/* MOSTRAR MENSAJE SI ES SU PROPIA RUTA */}
+                  {ruta.conductor === obtenerNombreCompletoConductor() && (
+                    <View style={styles.botonTuRuta}>
+                      <Text style={styles.textoBotonTuRuta}>Tu Ruta</Text>
+                    </View>
+                  )}
                 </View>
-              </View>
+                
+              </TouchableOpacity>
             ))}
           </ScrollView>
         )}
 
-        {/* Pestaña Perfil V1 + V2 */}
+        {/* Pestaña Perfil */}
         {pestañaActiva === 'perfil' && (
           <ScrollView style={styles.contenidoPerfil} showsVerticalScrollIndicator={false}>
             <Text style={styles.tituloSeccion}>Mi Perfil</Text>
             
             <View style={styles.tarjetaPerfil}>
-              <View style={styles.avatar}>
-                <User size={40} color="#FFFFFF" />
-              </View>
+              {/* Avatar con opción de cambiar foto */}
+              <TouchableOpacity 
+                onPress={mostrarOpcionesFoto}
+                disabled={subiendoFoto}
+              >
+                <View style={styles.avatar}>
+                  {subiendoFoto ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : fotoPerfil ? (
+                    <Image 
+                      source={{ uri: fotoPerfil }} 
+                      style={styles.avatarImagen}
+                    />
+                  ) : (
+                    <User size={40} color="#FFFFFF" />
+                  )}
+
+                  {!subiendoFoto && (
+                    <View style={styles.badgeEditarFotoContainer}>
+                      <View style={styles.badgeEditarFoto}>
+                        <Edit3 size={12} color="#FFFFFF" />
+                      </View>
+                    </View>
+                  )}
+                </View>
+              </TouchableOpacity>
               
-              {/* ✅ CORREGIDO: Usar estado local usuarioActual */}
               <Text style={styles.nombreUsuario}>
                 {usuarioActual?.email || 'Usuario PUCE'}
               </Text>
@@ -730,7 +1406,7 @@ export default function PantallaPrincipal() {
                 {usuarioActual?.email}
               </Text>
 
-              {/* ✅ Badge Conductor V1 */}
+              {/* Badge Conductor */}
               {conductorRegistrado && (
                 <View style={styles.badgeConductor}>
                   <Car size={16} color="#FFFFFF" />
@@ -739,23 +1415,8 @@ export default function PantallaPrincipal() {
               )}
             </View>
 
-            {/* Stats V1 */}
-            <View style={styles.statsContainer}>
-              <View style={styles.stat}>
-                <Text style={styles.statNumero}>0</Text>
-                <Text style={styles.statLabel}>Viajes</Text>
-              </View>
-              <View style={styles.stat}>
-                <Text style={styles.statNumero}>5.0</Text>
-                <Text style={styles.statLabel}>Rating</Text>
-              </View>
-              <View style={styles.stat}>
-                <Text style={styles.statNumero}>100%</Text>
-                <Text style={styles.statLabel}>Éxito</Text>
-              </View>
-            </View>
 
-            {/* ✅ Botón Cerrar Sesión V1 */}
+            {/* Botón Cerrar Sesión */}
             <TouchableOpacity 
               style={styles.botonCerrarSesion}
               onPress={manejarCerrarSesion}
@@ -763,6 +1424,37 @@ export default function PantallaPrincipal() {
               <LogOut size={20} color="#FF5252" />
               <Text style={styles.textoBotonCerrarSesion}>Cerrar Sesión</Text>
             </TouchableOpacity>
+
+            {/* HISTORIAL DE RUTAS */}
+              <View style={styles.seccion}>
+                <Text style={styles.tituloSeccion}>Historial de Rutas</Text>
+                {rutasHistorial.length > 0 ? (
+                  rutasHistorial.map((ruta) => (
+                    <View key={ruta.id} style={styles.tarjetaRutaConductor}>
+                      <View style={styles.encabezadoRutaConductor}>
+                        <View style={styles.rutaInfo}>
+                          <Text style={styles.rutaTitulo}>{ruta.origen} hacia {ruta.destino}</Text>
+                          <Text style={styles.rutaHora}>{ruta.hora_salida}</Text>
+                          {ruta.fecha_desactivacion && (
+                            <Text style={styles.fechaDesactivacion}>
+                              Finalizada: {new Date(ruta.fecha_desactivacion).toLocaleDateString()}
+                            </Text>
+                          )}
+                        </View>
+                        <View style={styles.estadoRuta}>
+                          <View style={styles.badgeCompletado} />
+                          <Text style={styles.textoEstado}>Completado</Text>
+                        </View>
+                      </View>
+                    </View>
+                  ))
+                ) : (
+                  <View style={styles.tarjetaVacia}>
+                    <MapPin size={48} color="#6B7280" />
+                    <Text style={styles.textoTarjetaVacia}>No hay rutas en el historial</Text>
+                  </View>
+                )}
+              </View>
           </ScrollView>
         )}
 
@@ -770,7 +1462,7 @@ export default function PantallaPrincipal() {
         {pestañaActiva === 'conductor' && (
           <ScrollView showsVerticalScrollIndicator={false}>
             {!conductorRegistrado ? (
-              // ✅ No Conductor V1
+              
               <View style={styles.tarjetaRegistroConductor}>
                 <Car size={64} color="#00B0FF" />
                 <Text style={styles.tituloConductor}>Conviértete en Conductor</Text>
@@ -786,12 +1478,19 @@ export default function PantallaPrincipal() {
                 </TouchableOpacity>
               </View>
             ) : (
-              // ✅ Conductor Registrado V1 + V2
+              
               <View>
                 <View style={styles.tarjetaPerfilConductor}>
                   <View style={styles.encabezadoPerfilConductor}>
                     <View style={styles.avatarConductorGrande}>
-                      <Car size={32} color="#FFFFFF" />
+                      {fotoPerfil ? (
+                        <Image 
+                          source={{ uri: fotoPerfil }} 
+                          style={styles.avatarImagenGrande}
+                        />
+                      ) : (
+                        <Car size={32} color="#FFFFFF" />
+                      )}
                     </View>
                     <View style={styles.infoPrincipalConductor}>
                       <Text style={styles.nombreConductorPrincipal}>
@@ -839,43 +1538,154 @@ export default function PantallaPrincipal() {
                 </TouchableOpacity>
 
                 <Text style={styles.tituloSeccion}>Mis Rutas Activas</Text>
-                
-                {misRutas.length > 0 ? (
-                  misRutas.map((ruta) => (
-                    <View key={ruta.id} style={styles.tarjetaRutaConductor}>
-                      <View style={styles.encabezadoRutaConductor}>
-                        <View style={styles.rutaInfo}>
-                          <Text style={styles.rutaTitulo}>{ruta.origen} → {ruta.destino}</Text>
-                          <Text style={styles.rutaHora}>{ruta.horaSalida}</Text>
+
+                  {misRutas.length > 0 ? (
+                    misRutas.map((ruta) => (
+                      <View key={ruta.id} style={styles.tarjetaRutaConductor}>
+                        <View style={styles.encabezadoRutaConductor}>
+                          <View style={styles.rutaInfo}>
+                            <Text style={styles.rutaTitulo}>{ruta.origen} hacia {ruta.destino}</Text>
+                            <Text style={styles.rutaHora}>{ruta.horaSalida}</Text>
+                          </View>
+                          <View style={styles.estadoRuta}>
+                            <View style={styles.badgeActivo} />
+                            <Text style={styles.textoEstado}>Activa</Text>
+                          </View>
                         </View>
-                        <View style={styles.estadoRuta}>
-                          <View style={styles.badgeActivo} />
-                          <Text style={styles.textoEstado}>Activa</Text>
+
+                        <View style={styles.botonesRuta}>
+                          <TouchableOpacity
+                            style={styles.botonEditar}
+                            onPress={() => editarRuta(ruta)}
+                          >
+                            <Text style={styles.textoBoton}>Editar</Text>
+                          </TouchableOpacity>
+
+                          <TouchableOpacity
+                            style={styles.botonEliminar}
+                            onPress={() => eliminarRuta(ruta.id)}
+                          >
+                            <Text style={styles.textoBoton}>Eliminar</Text>
+                          </TouchableOpacity>
                         </View>
                       </View>
+                    ))
+                  ) : (
+                    <View style={styles.tarjetaVacia}>
+                      <MapPin size={48} color="#6B7280" />
+                      <Text style={styles.textoTarjetaVacia}>No tienes rutas activas</Text>
                     </View>
-                  ))
-                ) : (
-                  <View style={styles.tarjetaVacia}>
-                    <MapPin size={48} color="#6B7280" />
-                    <Text style={styles.textoTarjetaVacia}>No tienes rutas activas</Text>
+                  )}
+              </View>
+              )}
+          </ScrollView>
+        )}
+
+        {/* NUEVA PESTAÑA DE RESERVAS */}
+        {pestañaActiva === 'reservas' && (
+          <ScrollView showsVerticalScrollIndicator={false}>
+            <View style={styles.encabezadoSeccion}>
+              <Text style={styles.tituloSeccion}>Mis Reservas</Text>
+              <TouchableOpacity 
+                style={styles.botonRecargar}
+                onPress={cargarMisReservas}
+              >
+                <Text style={styles.textoBotonRecargar}>Actualizar</Text>
+              </TouchableOpacity>
+            </View>
+
+            {misReservas.length > 0 ? (
+              misReservas.map((reserva) => (
+                <View key={reserva.id} style={styles.tarjetaReserva}>
+                  <View style={styles.encabezadoReserva}>
+                    <View style={styles.infoReserva}>
+                      <Text style={styles.rutaTitulo}>{reserva.origen} hacia {reserva.destino}</Text>
+                      <Text style={styles.conductorReserva}>Conductor: {reserva.conductor}</Text>
+
+                      <View style={styles.infoAutoContainer}>
+                        <Car size={14} color="#00B0FF" />
+                        <Text style={styles.infoAuto}>
+                          {reserva.modeloCarro} • {reserva.colorCarro} • {reserva.placa}
+                        </Text>
+                      </View>
+                      <View style={styles.detallesReserva}>
+                        <View style={styles.filaDetalleReserva}>
+                          <Calendar size={14} color="#00B0FF" />
+                          <Text style={styles.textoDetalleReserva}>{reserva.horaSalida}</Text>
+                        </View>
+                        <View style={styles.filaDetalleReserva}>
+                          <DollarSign size={14} color="#00B0FF" />
+                          <Text style={styles.textoDetalleReserva}>{reserva.precio}</Text>
+                        </View>
+                      </View>
+                      <Text style={styles.fechaReserva}>
+                        Reservado: {new Date(reserva.fechaReserva).toLocaleDateString()}
+                      </Text>
+                    </View>
+                    <View style={styles.estadoReserva}>
+                      <View style={[
+                        styles.badgeEstadoReserva,
+                        reserva.estado === 'confirmada' ? styles.badgeConfirmada : styles.badgeCancelada
+                      ]} />
+                      <Text style={styles.textoEstadoReserva}>
+                        {reserva.estado === 'confirmada' ? 'Confirmada' : 'Cancelada'}
+                      </Text>
+                    </View>
                   </View>
-                )}
+
+                  <View style={styles.botonesReserva}>
+                    <TouchableOpacity 
+                      style={styles.botonWhatsAppReserva}
+                      onPress={() => abrirWhatsApp(reserva.telefonoConductor)}
+                    >
+                      <Text style={styles.textoBotonWhatsApp}>Contactar Conductor</Text>
+                    </TouchableOpacity>
+                    
+                    <TouchableOpacity 
+                      style={styles.botonCancelarReserva}
+                      onPress={() => cancelarReserva(reserva.id)}
+                    >
+                      <Trash2 size={16} color="#FF5252" />
+                      <Text style={styles.textoBotonCancelar}>Cancelar</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ))
+            ) : (
+              <View style={styles.tarjetaVacia}>
+                <Calendar size={48} color="#6B7280" />
+                <Text style={styles.textoTarjetaVacia}>No tienes reservas activas</Text>
+                <Text style={styles.subtextoTarjetaVacia}>
+                  Encuentra rutas disponibles y haz tu primera reserva
+                </Text>
               </View>
             )}
           </ScrollView>
         )}
       </View>
 
-      {/* Menú Inferior V1 + V2 */}
+      {/* Menú Inferior ACTUALIZADO*/}
       <View style={styles.menuInferior}>
         <TouchableOpacity 
           style={[styles.botonMenu, pestañaActiva === 'rutas' && styles.botonMenuActivo]}
-          onPress={() => setPestañaActiva('rutas')}
+          onPress={() => {
+            setRutaSeleccionada(null);   
+            setPestañaActiva('rutas');   
+          }}
         >
           <MapPin size={24} color={pestañaActiva === 'rutas' ? '#00B0FF' : '#6B7280'} />
           <Text style={[styles.textoMenu, pestañaActiva === 'rutas' && styles.textoMenuActivo]}>
             Rutas
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity 
+          style={[styles.botonMenu, pestañaActiva === 'reservas' && styles.botonMenuActivo]}
+          onPress={() => setPestañaActiva('reservas')}
+        >
+          <Calendar size={24} color={pestañaActiva === 'reservas' ? '#00B0FF' : '#6B7280'} />
+          <Text style={[styles.textoMenu, pestañaActiva === 'reservas' && styles.textoMenuActivo]}>
+            Mis Reservas
           </Text>
         </TouchableOpacity>
 
@@ -900,14 +1710,14 @@ export default function PantallaPrincipal() {
         </TouchableOpacity>
       </View>
 
-      {/* Modal de Mapa Completo V2 */}
+      {/* Modal de Mapa */}
       <Modal visible={mostrarModalMapa} transparent={true} animationType="slide">
         <View style={styles.overlayModal}>
           <Animated.View style={[styles.modalMapa, { transform: [{ scale: animacionModal }] }]}>
             <View style={styles.encabezadoModalMapa}>
               <View style={styles.infoRutaModal}>
                 <Text style={styles.tituloModalMapa}>
-                  {rutaSeleccionada?.origen} → {rutaSeleccionada?.destino}
+                  {rutaSeleccionada?.origen} hacia {rutaSeleccionada?.destino}
                 </Text>
                 {rutaSeleccionada?.distanciaTexto && rutaSeleccionada?.duracionTexto && (
                   <Text style={styles.subtituloModalMapa}>
@@ -967,7 +1777,22 @@ export default function PantallaPrincipal() {
         </View>
       </Modal>
 
-      {/* Modal de Reserva V1 + V2 */}
+    {/* Modal de Pantalla Inicio */}
+      <Modal
+        visible={cargando}
+        transparent
+        animationType="fade"
+      >
+        <View style={styles.overlayModal}>
+          <View style={styles.modalElegante}>
+            <Text style={styles.tituloModal}>Cargando...</Text>
+            <Text style={styles.mensajeModal}>Por favor espera mientras se cargan los datos.</Text>
+            <ActivityIndicator size="large" color="#00B0FF" />
+          </View>
+        </View>
+      </Modal>
+
+      {/* Modal de Reserva ACTUALIZADO */}
       <Modal visible={mostrarModalReserva} transparent={true} animationType="fade">
         <View style={styles.overlayModal}>
           <Animated.View style={[styles.modalElegante, { transform: [{ scale: animacionModal }] }]}>
@@ -975,16 +1800,57 @@ export default function PantallaPrincipal() {
               <X size={20} color="#6B7280" />
             </TouchableOpacity>
             <View style={styles.contenedorIconoModal}>
-              <MapPin size={32} color="#00B0FF" />
+              <Calendar size={32} color="#00B0FF" />
             </View>
-            <Text style={styles.tituloModal}>¡Próximamente!</Text>
-            <Text style={styles.mensajeModal}>Muy pronto podrás realizar tus reservas</Text>
-            <Text style={styles.descripcionModal}>
-              Estamos trabajando para que puedas reservar tus viajes de forma fácil y segura.
-            </Text>
-            <TouchableOpacity style={styles.botonPrincipalModal} onPress={cerrarModal}>
-              <Text style={styles.textoBotonEntendido}>Entendido</Text>
-            </TouchableOpacity>
+            <Text style={styles.tituloModal}>Confirmar Reserva</Text>
+            {rutaParaReservar && (
+              <>
+                <Text style={styles.mensajeModal}>
+                  ¿Quieres reservar el viaje con {rutaParaReservar?.conductor}?
+                </Text>
+                <View style={styles.detallesReservaModal}>
+                    <View style={[styles.filaDetalleModal, { flexDirection: 'column' }]}>
+                    <Text style={styles.etiquetaModal}>Ruta:</Text>
+                    <Text style={styles.valorModal}>
+                      {rutaParaReservar.origen} hacia {rutaParaReservar.destino}
+                    </Text>
+                  </View>
+
+                  <View style={styles.filaDetalleModal}>
+                    <Text style={styles.etiquetaModal}>Vehículo:</Text>
+                    <Text style={styles.valorModal}>{rutaParaReservar.modeloCarro} - {rutaParaReservar.colorCarro}</Text>
+                  </View>
+
+                  <View style={styles.filaDetalleModal}>
+                    <Text style={styles.etiquetaModal}>Placa:</Text>
+                    <Text style={styles.valorModal}>{rutaParaReservar.placa}</Text>
+                  </View>
+
+                  <View style={styles.filaDetalleModal}>
+                    <Text style={styles.etiquetaModal}>Hora:</Text>
+                    <Text style={styles.valorModal}>{rutaParaReservar.horaSalida}</Text>
+                  </View>
+
+                  <View style={styles.filaDetalleModal}>
+                    <Text style={styles.etiquetaModal}>Precio:</Text>
+                    <Text style={styles.valorModal}>{rutaParaReservar.precio}</Text>
+                  </View>
+                </View>
+              </>
+            )}
+            {rutaParaReservar && rutaParaReservar.asientosDisponibles <= 0 && (
+              <Text style={styles.textoErrorModal}>
+                Ya no hay asientos disponibles en esta ruta
+              </Text>
+            )}
+            <View style={styles.contenedorBotonesModal}>
+              <TouchableOpacity style={styles.botonSecundarioModal} onPress={cerrarModal}>
+                <Text style={styles.textoBotonSecundarioModal}>Cancelar</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.botonPrincipalModal} onPress={confirmarReserva}>
+                <Text style={styles.textoBotonEntendido}>Confirmar Reserva</Text>
+              </TouchableOpacity>
+            </View>
           </Animated.View>
         </View>
       </Modal>
@@ -1018,7 +1884,7 @@ export default function PantallaPrincipal() {
         </View>
       </Modal>
 
-      {/* Modal de Cerrar Sesión V1 + V2 */}
+      {/* Modal de Cerrar Sesión */}
       <Modal visible={mostrarModalCerrarSesion} transparent={true} animationType="fade">
         <View style={styles.overlayModal}>
           <Animated.View style={[styles.modalElegante, { transform: [{ scale: animacionModal }] }]}>
@@ -1046,7 +1912,7 @@ export default function PantallaPrincipal() {
   );
 }
 
-// ✅ ESTILOS CORREGIDOS - SIN DUPLICACIONES
+// ESTILOS CORREGIDOS Y ACTUALIZADOS
 const styles = StyleSheet.create({
   contenedor: {
     flex: 1,
@@ -1383,6 +2249,7 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.05)',
+    position: 'relative',
   },
   avatar: {
     width: 80,
@@ -1392,6 +2259,24 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 16,
+  },
+  avatarImagen: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+  },
+  badgeEditarFoto: {
+    position: 'absolute',
+    bottom: 10,
+    right: '35%',
+    backgroundColor: '#00B0FF',
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 2,
+    borderColor: '#0A1429',
   },
   nombreUsuario: {
     fontSize: 20,
@@ -1521,6 +2406,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginRight: 16,
   },
+  avatarConductorPequeña: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: '#00B0FF',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 16,
+  },
+  avatarImagenGrande: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+  },
   infoPrincipalConductor: {
     flex: 1,
   },
@@ -1619,6 +2518,12 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     backgroundColor: '#00B0FF',
   },
+  badgeCompletado: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#10B981',
+  },
   textoEstado: {
     fontSize: 12,
     color: '#00B0FF',
@@ -1639,11 +2544,16 @@ const styles = StyleSheet.create({
     marginTop: 16,
     marginBottom: 8,
   },
+  subtextoTarjetaVacia: {
+    fontSize: 14,
+    color: '#6B7280',
+    textAlign: 'center',
+  },
   menuInferior: {
     flexDirection: 'row',
     backgroundColor: 'rgba(17, 25, 40, 0.95)',
     paddingVertical: 12,
-    paddingHorizontal: 20,
+    paddingHorizontal: 10,
     borderTopWidth: 1,
     borderTopColor: 'rgba(255, 255, 255, 0.05)',
   },
@@ -1654,7 +2564,7 @@ const styles = StyleSheet.create({
   },
   botonMenuActivo: {},
   textoMenu: {
-    fontSize: 12,
+    fontSize: 10,
     color: '#6B7280',
     marginTop: 4,
     textAlign: 'center'
@@ -1788,6 +2698,7 @@ const styles = StyleSheet.create({
     padding: 16,
     borderRadius: 12,
     alignItems: 'center',
+    flex: 1,
   },
   botonPrincipalModalCerrarSesion: {
     backgroundColor: '#FF5252',
@@ -1886,4 +2797,219 @@ const styles = StyleSheet.create({
     marginLeft: 4,
     letterSpacing: 0.3,
   },
-});
+  botonesRuta: { 
+    flexDirection: 'row', 
+    justifyContent: 'flex-end', 
+    gap: 12, 
+    marginTop: 8 
+  },
+  botonEditar: { 
+    backgroundColor: '#00B0FF', 
+    padding: 8, 
+    borderRadius: 8 
+  },
+  botonEliminar: { 
+    backgroundColor: '#EF4444', 
+    padding: 8, 
+    borderRadius: 8 
+  },
+  textoBoton: { 
+    color: '#FFF', 
+    fontWeight: '600' 
+  },
+  fechaDesactivacion: {
+    fontSize: 12,
+    color: '#6B7280',
+    marginTop: 4,
+  },
+  seccion: {
+    marginTop: 24,
+    marginBottom: 16,
+  },
+
+  // NUEVOS ESTILOS PARA RESERVAS
+
+  infoAutoContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 8,
+    marginTop: 4,
+  },
+
+  infoAuto: {
+    fontSize: 13,
+    color: '#6B7280',
+    fontWeight: '500',
+  },
+  tarjetaReserva: {
+    backgroundColor: 'rgba(17, 25, 40, 0.95)',
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  encabezadoReserva: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 12,
+  },
+  infoReserva: {
+    flex: 1,
+  },
+  conductorReserva: {
+    fontSize: 14,
+    color: '#6B7280',
+    marginBottom: 8,
+  },
+  detallesReserva: {
+    gap: 6,
+    marginBottom: 8,
+  },
+  filaDetalleReserva: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  textoDetalleReserva: {
+    fontSize: 13,
+    color: '#6B7280',
+  },
+  fechaReserva: {
+    fontSize: 12,
+    color: '#6B7280',
+    fontStyle: 'italic',
+  },
+  estadoReserva: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  badgeEstadoReserva: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  badgeConfirmada: {
+    backgroundColor: '#00B0FF',
+  },
+  badgeCancelada: {
+    backgroundColor: '#FF5252',
+  },
+  textoEstadoReserva: {
+    fontSize: 12,
+    color: '#FFFFFF',
+    fontWeight: '600',
+  },
+  botonesReserva: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 10,
+  },
+  botonWhatsAppReserva: {
+    backgroundColor: '#25D366',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 8,
+    flex: 2,
+    alignItems: 'center',
+  },
+  textoBotonWhatsApp: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  botonCancelarReserva: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255, 82, 82, 0.1)',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 82, 82, 0.3)',
+    gap: 6,
+    flex: 1,
+  },
+  textoBotonCancelar: {
+    color: '#FF5252',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  detallesReservaModal: {
+    width: '100%',
+    marginBottom: 20,
+    padding: 16,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    borderRadius: 12,
+  },
+  filaDetalleModal: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  etiquetaModal: {
+    fontSize: 14,
+    color: '#6B7280',
+    fontWeight: '600',
+  },
+  valorModal: {
+    fontSize: 14,
+    color: '#FFFFFF',
+    fontWeight: '600',
+  },
+  
+  botonReservarDeshabilitado: {
+    backgroundColor: '#10B981',
+    opacity: 0.7,
+  },
+
+
+  textoBotonReservarDeshabilitado: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  botonTuRuta: {
+    flex: 1,
+    backgroundColor: 'rgba(255, 193, 7, 0.1)',
+    paddingVertical: 12,
+    borderRadius: 12,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 193, 7, 0.3)',
+  },
+  textoBotonTuRuta: {
+    color: '#FFC107',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+
+  textoSinCupos: {
+    color: '#FF5252',
+    fontWeight: '600',
+  },
+
+  textoErrorModal: {
+    color: '#FF5252',
+    textAlign: 'center',
+    fontSize: 14,
+    fontWeight: '600',
+    marginBottom: 16,
+  },
+badgeEditarFotoContainer: {
+  position: 'absolute',
+  bottom: -5, 
+  right: 1,  
+},
+ avatarImagenConductor: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+  },
+}); 
