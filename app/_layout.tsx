@@ -8,6 +8,7 @@ export default function RootLayout() {
       <Stack.Screen name="registro" options={{ headerShown: false }} />
       <Stack.Screen name="principal" options={{ headerShown: false }} />
       <Stack.Screen name="registro-conductor" options={{ headerShown: false }} />
+      <Stack.Screen name="crear-ruta" options={{ headerShown: false }} />
 
     </Stack>
   );

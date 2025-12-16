@@ -1,6 +1,6 @@
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
-import { get, query, orderByChild, equalTo, ref } from "firebase/database";
+import { equalTo, get, orderByChild, query } from "firebase/database";
 import {
   ArrowLeft,
   Badge,
@@ -27,7 +27,9 @@ import {
   Easing,
   Image,
   Keyboard,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -37,10 +39,8 @@ import {
   TouchableWithoutFeedback,
   View
 } from 'react-native';
-import { Almacenamiento } from '../utils/almacenamiento';
 import { refs } from '../firebase/db';
-import { db } from '../firebase/db';
-import { set, update, push } from "firebase/database";
+import { Almacenamiento } from '../utils/almacenamiento';
 
 const { height: screenHeight } = Dimensions.get('window');
 
@@ -691,12 +691,13 @@ export default function PantallaRegistroConductor() {
   });
   const [validandoPlaca, setValidandoPlaca] = useState(false);
   const [validandoTelefono, setValidandoTelefono] = useState(false);
+  const [modoEdicion, setModoEdicion] = useState(false);
 
   // Cargar datos del usuario al montar el componente
   useEffect(() => {
-    const cargarDatosUsuario = async () => {
+    const cargarDatosUsuarioYConductor = async () => {
       try {
-        console.log("Iniciando carga de datos del usuario para autocompletar...");
+        console.log("Iniciando carga de datos del usuario y conductor...");
         
         // Obtener el usuario actual del almacenamiento
         const usuarioAlmacenamiento = await Almacenamiento.obtenerUsuarioActual();
@@ -704,7 +705,6 @@ export default function PantallaRegistroConductor() {
         
         if (usuarioAlmacenamiento && usuarioAlmacenamiento.uid) {
           setUsuarioActualId(usuarioAlmacenamiento.uid);
-          console.log("Buscando datos completos del usuario en Firebase...");
           
           // Obtener los datos COMPLETOS del usuario desde Firebase
           const usuarioCompleto = await obtenerUsuarioDesdeFirebase(usuarioAlmacenamiento.uid);
@@ -716,15 +716,11 @@ export default function PantallaRegistroConductor() {
             if (usuarioCompleto.nombre && usuarioCompleto.nombre.trim() !== '') {
               console.log("Autocompletando campo 'nombres' con:", usuarioCompleto.nombre);
               setValue('nombres', usuarioCompleto.nombre);
-            } else {
-              console.log("Campo 'nombre' no encontrado en usuario de Firebase");
             }
             
             if (usuarioCompleto.apellido && usuarioCompleto.apellido.trim() !== '') {
               console.log("Autocompletando campo 'apellidos' con:", usuarioCompleto.apellido);
               setValue('apellidos', usuarioCompleto.apellido);
-            } else {
-              console.log("Campo 'apellido' no encontrado en usuario de Firebase");
             }
             
             // También podemos pre-llenar el teléfono si está disponible
@@ -733,7 +729,6 @@ export default function PantallaRegistroConductor() {
               const telefonoFormateado = formatearTelefono(usuarioCompleto.telefono);
               setValue('telefono', telefonoFormateado);
             }
-            
           } else {
             console.log("No se pudo obtener el usuario completo de Firebase");
             // Intentar con los datos del almacenamiento como fallback
@@ -744,11 +739,50 @@ export default function PantallaRegistroConductor() {
               setValue('apellidos', usuarioAlmacenamiento.apellido);
             }
           }
+          
+          // Ahora, intentar obtener los datos del conductor si ya existe
+          console.log("Buscando datos del conductor...");
+          const conductor = await Almacenamiento.obtenerConductor();
+          
+          if (conductor) {
+            console.log("Conductor encontrado:", conductor);
+            
+            // Llenar los campos del formulario con los datos del conductor
+            if (conductor.nombres && conductor.nombres.trim() !== '') {
+              setValue('nombres', conductor.nombres);
+            }
+            
+            if (conductor.apellidos && conductor.apellidos.trim() !== '') {
+              setValue('apellidos', conductor.apellidos);
+            }
+            
+            if (conductor.marca_auto && conductor.marca_auto.trim() !== '') {
+              setValue('marcaAuto', conductor.marca_auto);
+            }
+            
+            if (conductor.color_auto && conductor.color_auto.trim() !== '') {
+              setValue('colorAuto', conductor.color_auto);
+            }
+            
+            if (conductor.placa && conductor.placa.trim() !== '') {
+              setValue('placa', conductor.placa);
+            }
+            
+            if (conductor.telefono && conductor.telefono.trim() !== '') {
+              const telefonoFormateado = formatearTelefono(conductor.telefono);
+              setValue('telefono', telefonoFormateado);
+            }
+            
+            // Si ya existe conductor, cambiar el texto del botón y título
+            setModoEdicion(true);
+          } else {
+            console.log("No se encontró conductor para este usuario.");
+          }
         } else {
           console.log("No hay usuario logueado o no tiene UID");
         }
       } catch (error) {
-        console.error("Error cargando datos del usuario:", error);
+        console.error("Error cargando datos del usuario y conductor:", error);
       } finally {
         setCargandoDatosUsuario(false);
         console.log("Carga de datos para autocompletado completada");
@@ -757,7 +791,7 @@ export default function PantallaRegistroConductor() {
 
     // Pequeño delay para asegurar que el formulario esté listo
     const timer = setTimeout(() => {
-      cargarDatosUsuario();
+      cargarDatosUsuarioYConductor();
     }, 500);
 
     return () => clearTimeout(timer);
@@ -936,7 +970,7 @@ export default function PantallaRegistroConductor() {
 
     setTimeout(() => {
       setMostrarModalExito(false);
-      router.push('/principal');
+      router.replace('/principal?tab=conductor');
     }, 2000);
   };
 
@@ -1123,536 +1157,548 @@ export default function PantallaRegistroConductor() {
   });
 
   return (
-    <View style={styles.contenedor}>
-      <StatusBar backgroundColor="#0A1429" barStyle="light-content" />
-      
-      {/* Fondo con gradiente sofisticado */}
-      <View style={styles.fondoGradiente}>
-        <View style={styles.particula1} />
-        <View style={styles.particula2} />
-        <View style={styles.particula3} />
-      </View>
-      
-      <TouchableWithoutFeedback onPress={dismissKeyboard}>
-        <ScrollView 
-          contentContainerStyle={styles.contenedorContenido}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          bounces={false}
+  <KeyboardAvoidingView 
+    style={styles.contenedor}
+    behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
+  >
+    <StatusBar backgroundColor="#0A1429" barStyle="light-content" />
+    
+    {/* Fondo con gradiente sofisticado */}
+    <View style={styles.fondoGradiente}>
+      <View style={styles.particula1} />
+      <View style={styles.particula2} />
+      <View style={styles.particula3} />
+    </View>
+    
+    <TouchableWithoutFeedback onPress={dismissKeyboard}>
+      <ScrollView 
+        contentContainerStyle={styles.contenedorContenidoScroll}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        bounces={true}
+        keyboardDismissMode="on-drag"
+      >
+        <Animated.View 
+          style={[
+            styles.contenido,
+            {
+              opacity: animacionDesvanecer,
+              transform: [
+                { translateY: animacionDeslizar },
+                { translateY: contenidoDesplazado }
+              ]
+            }
+          ]}
         >
-          <Animated.View 
-            style={[
-              styles.contenido,
-              {
-                opacity: animacionDesvanecer,
-                transform: [
-                  { translateY: animacionDeslizar },
-                  { translateY: contenidoDesplazado }
-                ]
-              }
-            ]}
-          >
-            {/* Encabezado */}
-            <View style={styles.encabezado}>
-              <TouchableOpacity 
-                style={styles.botonVolver}
-                onPress={confirmarCancelar}
-              >
-                <ArrowLeft size={24} color="#FFFFFF" />
-              </TouchableOpacity>
-              <Text style={styles.tituloEncabezado}>Registro de Conductor</Text>
-              <View style={styles.espacioVacio} />
+          {/* Encabezado */}
+          <View style={styles.encabezado}>
+            <TouchableOpacity 
+              style={styles.botonVolver}
+              onPress={confirmarCancelar}
+            >
+              <ArrowLeft size={24} color="#FFFFFF" />
+            </TouchableOpacity>
+            <Text style={styles.tituloEncabezado}>
+              {modoEdicion ? 'Editar Perfil de Conductor' : 'Registro de Conductor'}
+            </Text>
+            <View style={styles.espacioVacio} />
+          </View>
+
+          <View style={[
+            styles.tarjetaFormulario,
+            tecladoVisible && styles.tarjetaFormularioTeclado
+          ]}>
+            <View style={styles.headerTarjeta}>
+              <View style={styles.indicatorLine} />
+              <View style={styles.contenedorIconoTitulo}>
+                <CarIcon size={32} color="#00B0FF" />
+                <Text style={styles.titulo}>Perfil de Conductor</Text>
+              </View>
+              <View style={styles.indicatorLine} />
             </View>
-
-            <View style={[
-              styles.tarjetaFormulario,
-              tecladoVisible && styles.tarjetaFormularioTeclado
+            
+            <Text style={[
+              styles.subtitulo,
+              tecladoVisible && styles.subtituloTeclado
             ]}>
-              <View style={styles.headerTarjeta}>
-                <View style={styles.indicatorLine} />
-                <View style={styles.contenedorIconoTitulo}>
-                  <CarIcon size={32} color="#00B0FF" />
-                  <Text style={styles.titulo}>Perfil de Conductor</Text>
-                </View>
-                <View style={styles.indicatorLine} />
-              </View>
-              
-              <Text style={[
-                styles.subtitulo,
-                tecladoVisible && styles.subtituloTeclado
-              ]}>
-                Completa tu información para comenzar a compartir viajes
-              </Text>
+              Completa tu información para comenzar a compartir viajes
+            </Text>
 
-              {/* Nombres - Campo BLOQUEADO */}
-              <View style={styles.contenedorInput}>
-                <Text style={styles.etiquetaInput}>Nombres *</Text>
-                <View style={[styles.inputContainer, styles.inputContainerDisabled, errors.nombres && styles.inputContainerError]}>
-                  <User size={20} color="#6B7280" style={styles.iconoInput} />
-                  <Controller
-                    control={control}
-                    name="nombres"
-                    rules={{ 
-                      required: 'Los nombres son requeridos',
-                      minLength: { value: 2, message: 'Mínimo 2 caracteres' },
-                      maxLength: { value: 80, message: 'Máximo 80 caracteres' },
-                      pattern: {
-                        value: /^[a-zA-ZáéíóúÁÉÍÓÚñÑ\s]{2,80}$/,
-                        message: 'Solo se permiten letras y espacios'
-                      }
-                    }}
-                    render={({ field: { value } }) => (
-                      <TextInput
-                        style={[styles.input, styles.inputDisabled]}
-                        placeholder="Ej: Juan Carlos"
-                        placeholderTextColor="#6B7280"
-                        value={value}
-                        editable={false}
-                        selectTextOnFocus={false}
-                      />
-                    )}
-                  />
-                  {!errors.nombres && watch('nombres') && (
-                    <View style={styles.iconoValido}>
-                      <Text style={styles.iconoValidoText}>✓</Text>
-                    </View>
+            {/* Nombres - Campo BLOQUEADO */}
+            <View style={styles.contenedorInput}>
+              <Text style={styles.etiquetaInput}>Nombres *</Text>
+              <View style={[styles.inputContainer, styles.inputContainerDisabled, errors.nombres && styles.inputContainerError]}>
+                <User size={20} color="#6B7280" style={styles.iconoInput} />
+                <Controller
+                  control={control}
+                  name="nombres"
+                  rules={{ 
+                    required: 'Los nombres son requeridos',
+                    minLength: { value: 2, message: 'Mínimo 2 caracteres' },
+                    maxLength: { value: 80, message: 'Máximo 80 caracteres' },
+                    pattern: {
+                      value: /^[a-zA-ZáéíóúÁÉÍÓÚñÑ\s]{2,80}$/,
+                      message: 'Solo se permiten letras y espacios'
+                    }
+                  }}
+                  render={({ field: { value } }) => (
+                    <TextInput
+                      style={[styles.input, styles.inputDisabled]}
+                      placeholder="Ej: Juan Carlos"
+                      placeholderTextColor="#6B7280"
+                      value={value}
+                      editable={false}
+                      selectTextOnFocus={false}
+                    />
                   )}
-                </View>
-                <View style={styles.contenedorContador}>
-                  <Text style={styles.textoContador}>
-                    {watch('nombres')?.length || 0}/80
-                  </Text>
-                </View>
-                {errors.nombres && (
-                  <View style={styles.contenedorError}>
-                    <Text style={styles.textoError}>{String(errors.nombres.message)}</Text>
+                />
+                {!errors.nombres && watch('nombres') && (
+                  <View style={styles.iconoValido}>
+                    <Text style={styles.iconoValidoText}>✓</Text>
                   </View>
                 )}
               </View>
-
-              {/* Apellidos - Campo BLOQUEADO */}
-              <View style={styles.contenedorInput}>
-                <Text style={styles.etiquetaInput}>Apellidos *</Text>
-                <View style={[styles.inputContainer, styles.inputContainerDisabled, errors.apellidos && styles.inputContainerError]}>
-                  <User size={20} color="#6B7280" style={styles.iconoInput} />
-                  <Controller
-                    control={control}
-                    name="apellidos"
-                    rules={{ 
-                      required: 'Los apellidos son requeridos',
-                      minLength: { value: 2, message: 'Mínimo 2 caracteres' },
-                      maxLength: { value: 80, message: 'Máximo 80 caracteres' },
-                      pattern: {
-                        value: /^[a-zA-ZáéíóúÁÉÍÓÚñÑ\s]{2,80}$/,
-                        message: 'Solo se permiten letras y espacios'
-                      }
-                    }}
-                    render={({ field: { value } }) => (
-                      <TextInput
-                        style={[styles.input, styles.inputDisabled]}
-                        placeholder="Ej: Pérez González"
-                        placeholderTextColor="#6B7280"
-                        value={value}
-                        editable={false}
-                        selectTextOnFocus={false}
-                      />
-                    )}
-                  />
-                  {!errors.apellidos && watch('apellidos') && (
-                    <View style={styles.iconoValido}>
-                      <Text style={styles.iconoValidoText}>✓</Text>
-                    </View>
-                  )}
-                </View>
-                <View style={styles.contenedorContador}>
-                  <Text style={styles.textoContador}>
-                    {watch('apellidos')?.length || 0}/80
-                  </Text>
-                </View>
-                {errors.apellidos && (
-                  <View style={styles.contenedorError}>
-                    <Text style={styles.textoError}>{String(errors.apellidos.message)}</Text>
-                  </View>
-                )}
-              </View>
-
-              {/* Mensaje informativo sobre campos bloqueados */}
-              <View style={styles.contenedorInfoBloqueados}>
-                <Text style={styles.textoInfoBloqueados}>
-                  ℹ️ No puede modificar sus nombres y apellidos cuando se registra como conductor.
+              <View style={styles.contenedorContador}>
+                <Text style={styles.textoContador}>
+                  {watch('nombres')?.length || 0}/80
                 </Text>
               </View>
-
-              {/* Marca del Auto */}
-              <View style={styles.contenedorInput}>
-                <Text style={styles.etiquetaInput}>Marca del Auto *</Text>
-                <View style={[styles.inputContainer, errors.marcaAuto && styles.inputContainerError]}>
-                  <Car size={20} color="#6B7280" style={styles.iconoInput} />
-                  <Controller
-                    control={control}
-                    name="marcaAuto"
-                    rules={{ 
-                      required: 'La marca del auto es requerida',
-                      minLength: { value: 2, message: 'Mínimo 2 caracteres' },
-                      maxLength: { value: 30, message: 'Máximo 30 caracteres' }
-                    }}
-                    render={({ field: { onChange, value, onBlur } }) => (
-                      <TextInput
-                        style={styles.input}
-                        placeholder="Ej: Toyota, Hyundai,..."
-                        placeholderTextColor="#6B7280"
-                        value={value}
-                        onChangeText={onChange}
-                        onBlur={onBlur}
-                        maxLength={30}
-                        returnKeyType="next"
-                        blurOnSubmit={false}
-                      />
-                    )}
-                  />
-                  {!errors.marcaAuto && watch('marcaAuto') && (
-                    <View style={styles.iconoValido}>
-                      <Text style={styles.iconoValidoText}>✓</Text>
-                    </View>
-                  )}
-                </View>
-                <View style={styles.contenedorContador}>
-                  <Text style={styles.textoContador}>
-                    {watch('marcaAuto')?.length || 0}/30
-                  </Text>
-                </View>
-                {errors.marcaAuto && (
-                  <View style={styles.contenedorError}>
-                    <Text style={styles.textoError}>{String(errors.marcaAuto.message)}</Text>
-                  </View>
-                )}
-              </View>
-
-              {/* Color del Auto */}
-              <View style={styles.contenedorInput}>
-                <Text style={styles.etiquetaInput}>Color del Auto *</Text>
-                <View style={[styles.inputContainer, errors.colorAuto && styles.inputContainerError]}>
-                  <Palette size={20} color="#6B7280" style={styles.iconoInput} />
-                  <Controller
-                    control={control}
-                    name="colorAuto"
-                    rules={{ 
-                      required: 'El color es requerido',
-                      minLength: { value: 3, message: 'Mínimo 3 caracteres' },
-                      maxLength: { value: 15, message: 'Máximo 15 caracteres' },
-                      pattern: {
-                        value: /^[a-zA-ZáéíóúÁÉÍÓÚñÑ\s]{3,15}$/,
-                        message: 'Solo se permiten letras'
-                      }
-                    }}
-                    render={({ field: { onChange, value, onBlur } }) => (
-                      <TextInput
-                        style={styles.input}
-                        placeholder="Ej: Blanco, Negro, Rojo..."
-                        placeholderTextColor="#6B7280"
-                        value={value}
-                        onChangeText={(text) => {
-                          const textoLimpio = validarSoloLetras(text);
-                          onChange(textoLimpio);
-                        }}
-                        onBlur={onBlur}
-                        maxLength={15}
-                        returnKeyType="next"
-                        blurOnSubmit={false}
-                      />
-                    )}
-                  />
-                  {!errors.colorAuto && watch('colorAuto') && (
-                    <View style={styles.iconoValido}>
-                      <Text style={styles.iconoValidoText}>✓</Text>
-                    </View>
-                  )}
-                </View>
-                <View style={styles.contenedorContador}>
-                  <Text style={styles.textoContador}>
-                    {watch('colorAuto')?.length || 0}/15
-                  </Text>
-                </View>
-                {errors.colorAuto && (
-                  <View style={styles.contenedorError}>
-                    <Text style={styles.textoError}>{String(errors.colorAuto.message)}</Text>
-                  </View>
-                )}
-              </View>
-
-              {/* Placa del Vehículo - CON VALIDACIÓN EN TIEMPO REAL */}
-              <View style={styles.contenedorInput}>
-                <Text style={styles.etiquetaInput}>Placa del Vehículo *</Text>
-                
-                {/* Botón para escanear placa */}
-                <TouchableOpacity 
-                  style={styles.botonEscanearGrande}
-                  onPress={() => setMostrarEscanner(true)}
-                >
-                  <View style={styles.contenidoBotonEscanear}>
-                    <Scan size={24} color="#00B0FF" />
-                    <View style={styles.textosBotonEscanear}>
-                      <Text style={styles.textoPrincipalBoton}>Escanea tú Placa </Text>
-                      <Text style={styles.textoSecundarioBoton}>Escanea la placa de tu vehículo o de tu matricula</Text>
-                    </View>
-                    <Camera size={20} color="#00B0FF" />
-                  </View>
-                </TouchableOpacity>
-
-                <View style={[
-                  styles.inputContainer, 
-                  errors.placa && styles.inputContainerError,
-                  validacionPlaca.valido && styles.inputContainerValido,
-                  !validacionPlaca.valido && validacionPlaca.mensaje && styles.inputContainerError
-                ]}>
-                  <Badge size={20} color="#6B7280" style={styles.iconoInput} />
-                  <Controller
-                    control={control}
-                    name="placa"
-                    rules={{ 
-                      required: 'La placa es requerida',
-                      pattern: {
-                        value: /^[A-Z]{3}-[0-9]{3,4}$/,
-                        message: 'Formato: ABC-1234 (3 letras, guión, 3-4 números)'
-                      }
-                    }}
-                    render={({ field: { onChange, value, onBlur } }) => (
-                      <TextInput
-                        style={styles.input}
-                        placeholder="La placa se llenará aquí"
-                        placeholderTextColor="#6B7280"
-                        value={value}
-                        onChangeText={(text) => {
-                          const placaFormateada = formatearPlaca(text);
-                          onChange(placaFormateada);
-                        }}
-                        onBlur={onBlur}
-                        autoCapitalize="characters"
-                        maxLength={8}
-                        returnKeyType="next"
-                        blurOnSubmit={false}
-                        editable={false}
-                      />
-                    )}
-                  />
-                  {validandoPlaca ? (
-                    <ActivityIndicator size="small" color="#00B0FF" style={styles.iconoValidacion} />
-                  ) : validacionPlaca.valido ? (
-                    <View style={styles.iconoValido}>
-                      <Text style={styles.iconoValidoText}>✓</Text>
-                    </View>
-                  ) : null}
-                </View>
-                
-                {/* Mensaje de validación en tiempo real */}
-                {validacionPlaca.mensaje && (
-                  <View style={[
-                    styles.contenedorValidacion,
-                    validacionPlaca.valido ? styles.contenedorValidacionValido : styles.contenedorValidacionError
-                  ]}>
-                    <Text style={[
-                      styles.textoValidacion,
-                      validacionPlaca.valido ? styles.textoValidacionValido : styles.textoValidacionError
-                    ]}>
-                      {validacionPlaca.mensaje}
-                    </Text>
-                  </View>
-                )}
-                
-                <Text style={styles.textoAyuda}>
-                  Usa el escáner para llenar este campo automáticamente
-                </Text>
-                
-                {errors.placa && (
-                  <View style={styles.contenedorError}>
-                    <Text style={styles.textoError}>{String(errors.placa.message)}</Text>
-                  </View>
-                )}
-              </View>
-
-              {/* Teléfono de Contacto - CON VALIDACIÓN EN TIEMPO REAL */}
-              <View style={styles.contenedorInput}>
-                <Text style={styles.etiquetaInput}>Teléfono de Contacto *</Text>
-                <View style={[
-                  styles.inputContainer, 
-                  errors.telefono && styles.inputContainerError,
-                  validacionTelefono.valido && styles.inputContainerValido,
-                  !validacionTelefono.valido && validacionTelefono.mensaje && styles.inputContainerError
-                ]}>
-                  <Phone size={20} color="#6B7280" style={styles.iconoInput} />
-                  <Controller
-                    control={control}
-                    name="telefono"
-                    rules={{ 
-                      required: 'El teléfono es requerido',
-                      validate: {
-                        longitud: (value) => {
-                          const numeros = value.replace(/\s/g, '');
-                          return numeros.length === 13 || 'Debe tener 10 dígitos después del 593';
-                        }
-                      }
-                    }}
-                    render={({ field: { onChange, value, onBlur } }) => (
-                      <TextInput
-                        style={styles.input}
-                        placeholder="593 099 123 4567"
-                        placeholderTextColor="#6B7280"
-                        value={value}
-                        onChangeText={(text) => {
-                          const telefonoFormateado = formatearTelefono(text);
-                          onChange(telefonoFormateado);
-                        }}
-                        onBlur={onBlur}
-                        keyboardType="phone-pad"
-                        maxLength={17}
-                        returnKeyType="done"
-                        onSubmitEditing={handleSubmit(enviarFormulario)}
-                      />
-                    )}
-                  />
-                  {validandoTelefono ? (
-                    <ActivityIndicator size="small" color="#00B0FF" style={styles.iconoValidacion} />
-                  ) : validacionTelefono.valido ? (
-                    <View style={styles.iconoValido}>
-                      <Text style={styles.iconoValidoText}>✓</Text>
-                    </View>
-                  ) : null}
-                </View>
-                
-                {/* Mensaje de validación en tiempo real */}
-                {validacionTelefono.mensaje && (
-                  <View style={[
-                    styles.contenedorValidacion,
-                    validacionTelefono.valido ? styles.contenedorValidacionValido : styles.contenedorValidacionError
-                  ]}>
-                    <Text style={[
-                      styles.textoValidacion,
-                      validacionTelefono.valido ? styles.textoValidacionValido : styles.textoValidacionError
-                    ]}>
-                      {validacionTelefono.mensaje}
-                    </Text>
-                  </View>
-                )}
-                
-                <Text style={styles.textoAyuda}>
-                  Formato: 593 + 10 dígitos (ej: 593 099 123 4567)
-                </Text>
-                {errors.telefono && (
-                  <View style={styles.contenedorError}>
-                    <Text style={styles.textoError}>{String(errors.telefono.message)}</Text>
-                  </View>
-                )}
-              </View>
-
-              {/* Información Adicional */}
-              {!tecladoVisible && (
-                <View style={styles.seccionInfo}>
-                  <Text style={styles.tituloInfo}>Ventajas de ser Conductor</Text>
-                  <View style={styles.itemInfo}>
-                    <MapPin size={20} color="#00B0FF" />
-                    <Text style={styles.textoInfo}>Publica tus rutas diarias a la PUCE</Text>
-                  </View>
-                  <View style={styles.itemInfo}>
-                    <Users size={20} color="#00B0FF" />
-                    <Text style={styles.textoInfo}>Comparte costos con otros estudiantes</Text>
-                  </View>
-                  <View style={styles.itemInfo}>
-                    <Clock size={20} color="#00B0FF" />
-                    <Text style={styles.textoInfo}>Define horarios que se adapten a tu clase</Text>
-                  </View>
-                  <View style={styles.itemInfo}>
-                    <CarIcon size={20} color="#00B0FF" />
-                    <Text style={styles.textoInfo}>Gana dinero extra mientras vas a la universidad</Text>
-                  </View>
+              {errors.nombres && (
+                <View style={styles.contenedorError}>
+                  <Text style={styles.textoError}>{String(errors.nombres.message)}</Text>
                 </View>
               )}
-
-              {/* Botón de Envío */}
-              <Animated.View 
-                style={[
-                  styles.botonEnviar,
-                  tecladoVisible && styles.botonEnviarTeclado,
-                  {
-                    transform: [{ rotate: brilloInterpolado }]
-                  }
-                ]}
-              >
-                <TouchableOpacity 
-                  style={[
-                    styles.botonEnviarInner,
-                    (!isValid || enviando) && styles.botonEnviarDisabled
-                  ]}
-                  onPress={handleSubmit(enviarFormulario)}
-                  disabled={!isValid || enviando}
-                  activeOpacity={0.9}
-                >
-                  <CheckCircle size={20} color="#FFFFFF" />
-                  <Text style={styles.textoBotonEnviar}>
-                    {enviando ? 'Procesando...' : 'Completar Registro'}
-                  </Text>
-                </TouchableOpacity>
-              </Animated.View>
             </View>
-          </Animated.View>
 
-          {/* Modal de Éxito */}
-          <Modal
-            visible={mostrarModalExito}
-            transparent={true}
-            animationType="fade"
-          >
-            <View style={styles.overlayModal}>
-              <Animated.View 
-                style={[
-                  styles.modalElegante,
-                  {
-                    transform: [{ scale: escalaModal }]
-                  }
-                ]}
-              >
-                <View style={styles.contenedorIconoModal}>
-                  <View style={styles.iconoExitoBackground}>
-                    <CheckCircle size={32} color="#00B0FF" />
+            {/* Apellidos - Campo BLOQUEADO */}
+            <View style={styles.contenedorInput}>
+              <Text style={styles.etiquetaInput}>Apellidos *</Text>
+              <View style={[styles.inputContainer, styles.inputContainerDisabled, errors.apellidos && styles.inputContainerError]}>
+                <User size={20} color="#6B7280" style={styles.iconoInput} />
+                <Controller
+                  control={control}
+                  name="apellidos"
+                  rules={{ 
+                    required: 'Los apellidos son requeridos',
+                    minLength: { value: 2, message: 'Mínimo 2 caracteres' },
+                    maxLength: { value: 80, message: 'Máximo 80 caracteres' },
+                    pattern: {
+                      value: /^[a-zA-ZáéíóúÁÉÍÓÚñÑ\s]{2,80}$/,
+                      message: 'Solo se permiten letras y espacios'
+                    }
+                  }}
+                  render={({ field: { value } }) => (
+                    <TextInput
+                      style={[styles.input, styles.inputDisabled]}
+                      placeholder="Ej: Pérez González"
+                      placeholderTextColor="#6B7280"
+                      value={value}
+                      editable={false}
+                      selectTextOnFocus={false}
+                    />
+                  )}
+                />
+                {!errors.apellidos && watch('apellidos') && (
+                  <View style={styles.iconoValido}>
+                    <Text style={styles.iconoValidoText}>✓</Text>
                   </View>
-                </View>
-                <Text style={styles.tituloModal}>¡Conductor Registrado!</Text>
-                <Text style={styles.mensajeModal}>
-                  Tu perfil de conductor ha sido creado exitosamente
+                )}
+              </View>
+              <View style={styles.contenedorContador}>
+                <Text style={styles.textoContador}>
+                  {watch('apellidos')?.length || 0}/80
                 </Text>
-                <Text style={styles.descripcionModal}>
-                  Ahora puedes comenzar a publicar tus rutas y compartir viajes con la comunidad PUCE
-                </Text>
-                <View style={styles.barraCarga}>
-                  <Animated.View 
-                    style={[
-                      styles.progresoCarga,
-                      {
-                        transform: [{
-                          scaleX: progresoAncho
-                        }]
-                      }
-                    ]} 
-                  />
+              </View>
+              {errors.apellidos && (
+                <View style={styles.contenedorError}>
+                  <Text style={styles.textoError}>{String(errors.apellidos.message)}</Text>
                 </View>
-                <Text style={styles.textoRedireccion}>Redirigiendo al inicio...</Text>
-              </Animated.View>
+              )}
             </View>
-          </Modal>
-        </ScrollView>
-      </TouchableWithoutFeedback>
 
-      {/* Escáner de Placa con OCR.space */}
-      <EscannerPlaca
-        visible={mostrarEscanner}
-        onClose={() => {
-          setMostrarEscanner(false);
-        }}
-        onPlacaDetectada={(placa: string) => {
-          setValue('placa', placa);
-          setMostrarEscanner(false);
-        }}
-      />
-    </View>
+            {/* Mensaje informativo sobre campos bloqueados */}
+            <View style={styles.contenedorInfoBloqueados}>
+              <Text style={styles.textoInfoBloqueados}>
+                ℹ️ No puede modificar sus nombres y apellidos cuando se registra como conductor.
+              </Text>
+            </View>
+
+            {/* Marca del Auto */}
+            <View style={styles.contenedorInput}>
+              <Text style={styles.etiquetaInput}>Marca del Auto *</Text>
+              <View style={[styles.inputContainer, errors.marcaAuto && styles.inputContainerError]}>
+                <Car size={20} color="#6B7280" style={styles.iconoInput} />
+                <Controller
+                  control={control}
+                  name="marcaAuto"
+                  rules={{ 
+                    required: 'La marca del auto es requerida',
+                    minLength: { value: 2, message: 'Mínimo 2 caracteres' },
+                    maxLength: { value: 30, message: 'Máximo 30 caracteres' }
+                  }}
+                  render={({ field: { onChange, value, onBlur } }) => (
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Ej: Toyota, Hyundai,..."
+                      placeholderTextColor="#6B7280"
+                      value={value}
+                      onChangeText={onChange}
+                      onBlur={onBlur}
+                      maxLength={30}
+                      returnKeyType="next"
+                      blurOnSubmit={false}
+                    />
+                  )}
+                />
+                {!errors.marcaAuto && watch('marcaAuto') && (
+                  <View style={styles.iconoValido}>
+                    <Text style={styles.iconoValidoText}>✓</Text>
+                  </View>
+                )}
+              </View>
+              <View style={styles.contenedorContador}>
+                <Text style={styles.textoContador}>
+                  {watch('marcaAuto')?.length || 0}/30
+                </Text>
+              </View>
+              {errors.marcaAuto && (
+                <View style={styles.contenedorError}>
+                  <Text style={styles.textoError}>{String(errors.marcaAuto.message)}</Text>
+                </View>
+              )}
+            </View>
+
+            {/* Color del Auto */}
+            <View style={styles.contenedorInput}>
+              <Text style={styles.etiquetaInput}>Color del Auto *</Text>
+              <View style={[styles.inputContainer, errors.colorAuto && styles.inputContainerError]}>
+                <Palette size={20} color="#6B7280" style={styles.iconoInput} />
+                <Controller
+                  control={control}
+                  name="colorAuto"
+                  rules={{ 
+                    required: 'El color es requerido',
+                    minLength: { value: 3, message: 'Mínimo 3 caracteres' },
+                    maxLength: { value: 15, message: 'Máximo 15 caracteres' },
+                    pattern: {
+                      value: /^[a-zA-ZáéíóúÁÉÍÓÚñÑ\s]{3,15}$/,
+                      message: 'Solo se permiten letras'
+                    }
+                  }}
+                  render={({ field: { onChange, value, onBlur } }) => (
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Ej: Blanco, Negro, Rojo..."
+                      placeholderTextColor="#6B7280"
+                      value={value}
+                      onChangeText={(text) => {
+                        const textoLimpio = validarSoloLetras(text);
+                        onChange(textoLimpio);
+                      }}
+                      onBlur={onBlur}
+                      maxLength={15}
+                      returnKeyType="next"
+                      blurOnSubmit={false}
+                    />
+                  )}
+                />
+                {!errors.colorAuto && watch('colorAuto') && (
+                  <View style={styles.iconoValido}>
+                    <Text style={styles.iconoValidoText}>✓</Text>
+                  </View>
+                )}
+              </View>
+              <View style={styles.contenedorContador}>
+                <Text style={styles.textoContador}>
+                  {watch('colorAuto')?.length || 0}/15
+                </Text>
+              </View>
+              {errors.colorAuto && (
+                <View style={styles.contenedorError}>
+                  <Text style={styles.textoError}>{String(errors.colorAuto.message)}</Text>
+                </View>
+              )}
+            </View>
+
+            {/* Placa del Vehículo - CON VALIDACIÓN EN TIEMPO REAL */}
+            <View style={styles.contenedorInput}>
+              <Text style={styles.etiquetaInput}>Placa del Vehículo *</Text>
+              
+              {/* Botón para escanear placa */}
+              <TouchableOpacity 
+                style={styles.botonEscanearGrande}
+                onPress={() => setMostrarEscanner(true)}
+              >
+                <View style={styles.contenidoBotonEscanear}>
+                  <Scan size={24} color="#00B0FF" />
+                  <View style={styles.textosBotonEscanear}>
+                    <Text style={styles.textoPrincipalBoton}>Escanea tú Placa </Text>
+                    <Text style={styles.textoSecundarioBoton}>Escanea la placa de tu vehículo o de tu matricula</Text>
+                  </View>
+                  <Camera size={20} color="#00B0FF" />
+                </View>
+              </TouchableOpacity>
+
+              <View style={[
+                styles.inputContainer, 
+                errors.placa && styles.inputContainerError,
+                validacionPlaca.valido && styles.inputContainerValido,
+                !validacionPlaca.valido && validacionPlaca.mensaje && styles.inputContainerError
+              ]}>
+                <Badge size={20} color="#6B7280" style={styles.iconoInput} />
+                <Controller
+                  control={control}
+                  name="placa"
+                  rules={{ 
+                    required: 'La placa es requerida',
+                    pattern: {
+                      value: /^[A-Z]{3}-[0-9]{3,4}$/,
+                      message: 'Formato: ABC-1234 (3 letras, guión, 3-4 números)'
+                    }
+                  }}
+                  render={({ field: { onChange, value, onBlur } }) => (
+                    <TextInput
+                      style={styles.input}
+                      placeholder="La placa se llenará aquí"
+                      placeholderTextColor="#6B7280"
+                      value={value}
+                      onChangeText={(text) => {
+                        const placaFormateada = formatearPlaca(text);
+                        onChange(placaFormateada);
+                      }}
+                      onBlur={onBlur}
+                      autoCapitalize="characters"
+                      maxLength={8}
+                      returnKeyType="next"
+                      blurOnSubmit={false}
+                      editable={false}
+                    />
+                  )}
+                />
+                {validandoPlaca ? (
+                  <ActivityIndicator size="small" color="#00B0FF" style={styles.iconoValidacion} />
+                ) : validacionPlaca.valido ? (
+                  <View style={styles.iconoValido}>
+                    <Text style={styles.iconoValidoText}>✓</Text>
+                  </View>
+                ) : null}
+              </View>
+              
+              {/* Mensaje de validación en tiempo real */}
+              {validacionPlaca.mensaje && (
+                <View style={[
+                  styles.contenedorValidacion,
+                  validacionPlaca.valido ? styles.contenedorValidacionValido : styles.contenedorValidacionError
+                ]}>
+                  <Text style={[
+                    styles.textoValidacion,
+                    validacionPlaca.valido ? styles.textoValidacionValido : styles.textoValidacionError
+                  ]}>
+                    {validacionPlaca.mensaje}
+                  </Text>
+                </View>
+              )}
+              
+              <Text style={styles.textoAyuda}>
+                Usa el escáner para llenar este campo automáticamente
+              </Text>
+              
+              {errors.placa && (
+                <View style={styles.contenedorError}>
+                  <Text style={styles.textoError}>{String(errors.placa.message)}</Text>
+                </View>
+              )}
+            </View>
+
+            {/* Teléfono de Contacto - CON VALIDACIÓN EN TIEMPO REAL */}
+            <View style={styles.contenedorInput}>
+              <Text style={styles.etiquetaInput}>Teléfono de Contacto *</Text>
+              <View style={[
+                styles.inputContainer, 
+                errors.telefono && styles.inputContainerError,
+                validacionTelefono.valido && styles.inputContainerValido,
+                !validacionTelefono.valido && validacionTelefono.mensaje && styles.inputContainerError
+              ]}>
+                <Phone size={20} color="#6B7280" style={styles.iconoInput} />
+                <Controller
+                  control={control}
+                  name="telefono"
+                  rules={{ 
+                    required: 'El teléfono es requerido',
+                    validate: {
+                      longitud: (value) => {
+                        const numeros = value.replace(/\s/g, '');
+                        return numeros.length === 13 || 'Debe tener 10 dígitos después del 593';
+                      }
+                    }
+                  }}
+                  render={({ field: { onChange, value, onBlur } }) => (
+                    <TextInput
+                      style={styles.input}
+                      placeholder="593 099 123 4567"
+                      placeholderTextColor="#6B7280"
+                      value={value}
+                      onChangeText={(text) => {
+                        const telefonoFormateado = formatearTelefono(text);
+                        onChange(telefonoFormateado);
+                      }}
+                      onBlur={onBlur}
+                      keyboardType="phone-pad"
+                      maxLength={17}
+                      returnKeyType="done"
+                      onSubmitEditing={handleSubmit(enviarFormulario)}
+                    />
+                  )}
+                />
+                {validandoTelefono ? (
+                  <ActivityIndicator size="small" color="#00B0FF" style={styles.iconoValidacion} />
+                ) : validacionTelefono.valido ? (
+                  <View style={styles.iconoValido}>
+                    <Text style={styles.iconoValidoText}>✓</Text>
+                  </View>
+                ) : null}
+              </View>
+              
+              {/* Mensaje de validación en tiempo real */}
+              {validacionTelefono.mensaje && (
+                <View style={[
+                  styles.contenedorValidacion,
+                  validacionTelefono.valido ? styles.contenedorValidacionValido : styles.contenedorValidacionError
+                ]}>
+                  <Text style={[
+                    styles.textoValidacion,
+                    validacionTelefono.valido ? styles.textoValidacionValido : styles.textoValidacionError
+                  ]}>
+                    {validacionTelefono.mensaje}
+                  </Text>
+                </View>
+              )}
+              
+              <Text style={styles.textoAyuda}>
+                Formato: 593 + 10 dígitos (ej: 593 099 123 4567)
+              </Text>
+              {errors.telefono && (
+                <View style={styles.contenedorError}>
+                  <Text style={styles.textoError}>{String(errors.telefono.message)}</Text>
+                </View>
+              )}
+            </View>
+
+            {/* Información Adicional */}
+            {!tecladoVisible && (
+              <View style={styles.seccionInfo}>
+                <Text style={styles.tituloInfo}>Ventajas de ser Conductor</Text>
+                <View style={styles.itemInfo}>
+                  <MapPin size={20} color="#00B0FF" />
+                  <Text style={styles.textoInfo}>Publica tus rutas diarias a la PUCE</Text>
+                </View>
+                <View style={styles.itemInfo}>
+                  <Users size={20} color="#00B0FF" />
+                  <Text style={styles.textoInfo}>Comparte costos con otros estudiantes</Text>
+                </View>
+                <View style={styles.itemInfo}>
+                  <Clock size={20} color="#00B0FF" />
+                  <Text style={styles.textoInfo}>Define horarios que se adapten a tu clase</Text>
+                </View>
+                <View style={styles.itemInfo}>
+                  <CarIcon size={20} color="#00B0FF" />
+                  <Text style={styles.textoInfo}>Gana dinero extra mientras vas a la universidad</Text>
+                </View>
+              </View>
+            )}
+
+            {/* Botón de Envío */}
+            <Animated.View 
+              style={[
+                styles.botonEnviar,
+                tecladoVisible && styles.botonEnviarTeclado,
+                {
+                  transform: [{ rotate: brilloInterpolado }]
+                }
+              ]}
+            >
+              <TouchableOpacity 
+                style={[
+                  styles.botonEnviarInner,
+                  (!isValid || enviando) && styles.botonEnviarDisabled
+                ]}
+                onPress={handleSubmit(enviarFormulario)}
+                disabled={!isValid || enviando}
+                activeOpacity={0.9}
+              >
+                <CheckCircle size={20} color="#FFFFFF" />
+                <Text style={styles.textoBotonEnviar}>
+                  {enviando ? 'Procesando...' : (modoEdicion ? 'Actualizar Perfil' : 'Completar Registro')}
+                </Text>
+              </TouchableOpacity>
+            </Animated.View>
+          </View>
+        </Animated.View>
+
+        {/* Modal de Éxito */}
+        <Modal
+          visible={mostrarModalExito}
+          transparent={true}
+          animationType="fade"
+        >
+          <View style={styles.overlayModal}>
+            <Animated.View 
+              style={[
+                styles.modalElegante,
+                {
+                  transform: [{ scale: escalaModal }]
+                }
+              ]}
+            >
+              <View style={styles.contenedorIconoModal}>
+                <View style={styles.iconoExitoBackground}>
+                  <CheckCircle size={32} color="#00B0FF" />
+                </View>
+              </View>
+              <Text style={styles.tituloModal}>
+                {modoEdicion ? '¡Perfil Actualizado!' : '¡Conductor Registrado!'}
+              </Text>
+              <Text style={styles.mensajeModal}>
+                {modoEdicion 
+                  ? 'Tu perfil de conductor ha sido actualizado exitosamente'
+                  : 'Tu perfil de conductor ha sido creado exitosamente'
+                }
+              </Text>
+              <Text style={styles.descripcionModal}>
+                Ahora puedes comenzar a publicar tus rutas y compartir viajes con la comunidad PUCE
+              </Text>
+              <View style={styles.barraCarga}>
+                <Animated.View 
+                  style={[
+                    styles.progresoCarga,
+                    {
+                      transform: [{
+                        scaleX: progresoAncho
+                      }]
+                    }
+                  ]} 
+                />
+              </View>
+              <Text style={styles.textoRedireccion}>Redirigiendo al inicio...</Text>
+            </Animated.View>
+          </View>
+        </Modal>
+      </ScrollView>
+    </TouchableWithoutFeedback>
+
+    {/* Escáner de Placa con OCR.space */}
+    <EscannerPlaca
+      visible={mostrarEscanner}
+      onClose={() => {
+        setMostrarEscanner(false);
+      }}
+      onPlacaDetectada={(placa: string) => {
+        setValue('placa', placa);
+        setMostrarEscanner(false);
+      }}
+    />
+  </KeyboardAvoidingView>
   );
 }
 
@@ -2183,5 +2229,9 @@ const styles = StyleSheet.create({
   textoSecundarioBoton: {
     color: '#6B7280',
     fontSize: 12,
+  },
+  contenedorContenidoScroll: {
+    flexGrow: 1,
+    paddingBottom: 40, // Espacio extra para cuando aparece el teclado
   },
 });

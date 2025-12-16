@@ -24,8 +24,12 @@ import {
 } from 'react-native';
 import { auth } from '../firebase/db';
 import { Almacenamiento } from '../utils/almacenamiento';
+import { fetchSignInMethodsForEmail } from "firebase/auth";
+
 
 const { height: screenHeight } = Dimensions.get('window');
+
+
 
 export default function PantallaLogin() {
   const router = useRouter();
@@ -42,6 +46,9 @@ export default function PantallaLogin() {
   const [escalaLogo] = useState(new Animated.Value(1));
   const [opacidadHeader] = useState(new Animated.Value(1));
   const [brilloBoton] = useState(new Animated.Value(0));
+  const [animacionPuntos] = useState(new Animated.Value(0));
+  const [indicePunto, setIndicePunto] = useState(0);
+  
 
   useEffect(() => {
     Animated.parallel([
@@ -57,6 +64,39 @@ export default function PantallaLogin() {
         useNativeDriver: true,
       }),
     ]).start();
+
+    let animacionPuntosLoop: Animated.CompositeAnimation | null = null;
+    
+    if (isSubmitting) {
+      animacionPuntosLoop = Animated.loop(
+        Animated.sequence([
+          Animated.timing(animacionPuntos, {
+            toValue: 1,
+            duration: 400,
+            useNativeDriver: true,
+          }),
+          Animated.timing(animacionPuntos, {
+            toValue: 2,
+            duration: 400,
+            useNativeDriver: true,
+          }),
+          Animated.timing(animacionPuntos, {
+            toValue: 3,
+            duration: 400,
+            useNativeDriver: true,
+          }),
+          Animated.timing(animacionPuntos, {
+            toValue: 0,
+            duration: 400,
+            useNativeDriver: true,
+          }),
+        ])
+      );
+      animacionPuntosLoop.start();
+    } else {
+      // Detener animación y resetear cuando isSubmitting es false
+      animacionPuntos.setValue(0);
+    }
 
     const keyboardDidShow = Keyboard.addListener('keyboardDidShow', (e) => {
       setTecladoVisible(true);
@@ -108,9 +148,49 @@ export default function PantallaLogin() {
     return () => {
       keyboardDidShow.remove();
       keyboardDidHide.remove();
+      // Limpiar animación de puntos al desmontar
+      if (animacionPuntosLoop) {
+        animacionPuntosLoop.stop();
+      }
     };
-  }, []);
+  }, [isSubmitting]);
 
+    const PuntosAnimados = () => {
+    const puntos = [0, 1, 2];
+    
+    return (
+      <View style={styles.contenedorPuntos}>
+        {puntos.map((index) => (
+          <Animated.View
+            key={index}
+            style={[
+              styles.punto,
+              {
+                opacity: animacionPuntos.interpolate({
+                  inputRange: [0, 1, 2, 3],
+                  outputRange: 
+                    index === indicePunto ? [0.3, 1, 0.3, 0.3] :
+                    index === (indicePunto + 1) % 3 ? [0.3, 0.3, 1, 0.3] :
+                    [1, 0.3, 0.3, 0.3]
+                }),
+                transform: [
+                  {
+                    scale: animacionPuntos.interpolate({
+                      inputRange: [0, 1, 2, 3],
+                      outputRange: 
+                        index === indicePunto ? [0.8, 1.2, 0.8, 0.8] :
+                        index === (indicePunto + 1) % 3 ? [0.8, 0.8, 1.2, 0.8] :
+                        [1, 0.8, 0.8, 0.8]
+                    })
+                  }
+                ]
+              }
+            ]}
+          />
+        ))}
+      </View>
+    );
+  };
   const animarBrilloBoton = () => {
     Animated.sequence([
       Animated.timing(brilloBoton, {
@@ -141,59 +221,151 @@ export default function PantallaLogin() {
     outputRange: ['0deg', '8deg']
   });
 
-  // Manejo de login. Mantiene validaciones y verificación de email de la V1
+  // Manejo de login
   const manejarLogin = async (datos: any) => {
-    // react-hook-form marcará isSubmitting automáticamente porque devolvemos una Promise
     try {
-      // validación local de dominio institucional
-      const email = (datos.email ?? '').trim();
+      const email = (datos.email ?? '').trim().toLowerCase();
       const password = (datos.password ?? '').trim();
 
       if (!email.endsWith('@puce.edu.ec')) {
-        setMensajeError('Solo se permiten correos @puce.edu.ec');
+        setMensajeError('Solo se permiten correos institucionales @puce.edu.ec');
         setMostrarModalError(true);
         animarModal();
         return;
       }
 
-      animarBrilloBoton();
       Keyboard.dismiss();
+      animarBrilloBoton();
 
-      // iniciar autenticación
-      const credencial = await signInWithEmailAndPassword(auth, email, password);
-      const usuario = credencial.user;
-
-      if (!usuario.emailVerified) {
-        // forzar signOut por seguridad si no está verificado
-        try { await auth.signOut(); } catch (e) { /* silent */ }
-
-        setMensajeError('Debes verificar tu correo antes de iniciar sesión. Revisa tu bandeja de entrada.');
-        setMostrarModalError(true);
-        animarModal();
-        return;
+      // 🔍 PASO 1: Buscar el usuario en Firebase Realtime Database
+      console.log("🔍 Buscando usuario en Firebase DB (nodo 'usuarios')...");
+      
+      let usuarioEnDB = null;
+      try {
+        // Obtener todos los usuarios desde Firebase Realtime DB
+        const todosUsuarios = await Almacenamiento.obtenerTodosUsuarios();
+        
+        // Buscar por email (asegurando comparación en minúsculas)
+        usuarioEnDB = todosUsuarios.find((u: any) => {
+          const userEmail = (u.email || '').toString().toLowerCase().trim();
+          return userEmail === email;
+        });
+        
+        if (usuarioEnDB) {
+          console.log("✅ Usuario encontrado en Firebase DB:", {
+            id: usuarioEnDB.id,
+            email: usuarioEnDB.email,
+            nombre: usuarioEnDB.nombre,
+            apellido: usuarioEnDB.apellido
+          });
+        } else {
+          console.log("❌ Usuario NO encontrado en Firebase DB");
+          // Log para debugging: mostrar qué usuarios hay en la DB
+          console.log("👥 Usuarios en la DB:", todosUsuarios.map((u: any) => ({
+            id: u.id,
+            email: u.email
+          })));
+        }
+      } catch (dbError) {
+        console.error("🚨 Error accediendo a Firebase DB:", dbError);
+        // Continuamos con Firebase Auth
       }
 
-      // Guardar usuario localmente. Nombres/apellidos se rellenan como '' para cumplir interfaz.
-      await Almacenamiento.guardarUsuarioActual({
-        uid: usuario.uid,
-        email: usuario.email ?? '',
-        nombres: '',
-        apellidos: '',
-      });
+      // 🔐 PASO 2: Intentar login con Firebase Auth
+      console.log("🔐 Intentando login con Firebase Auth...");
+      
+      try {
+        const credencial = await signInWithEmailAndPassword(auth, email, password);
+        const usuario = credencial.user;
 
-      // Redirigir al principal
-      router.push('/principal');
+        console.log("✅ Login exitoso en Firebase Auth");
+        console.log("📋 Datos Firebase Auth:", {
+          uid: usuario.uid,
+          email: usuario.email,
+          emailVerified: usuario.emailVerified
+        });
 
-    } catch (err: any) {
-      // No mostramos el error crudo al usuario. Mapeamos códigos conocidos.
-      let mensaje = 'Error al iniciar sesión. Inténtalo nuevamente.';
-      if (err?.code === 'auth/user-not-found') mensaje = 'Usuario no encontrado.';
-      else if (err?.code === 'auth/wrong-password') mensaje = 'Contraseña incorrecta.';
-      else if (err?.code === 'auth/invalid-email') mensaje = 'Correo inválido.';
-      else if (err?.code === 'auth/too-many-requests') mensaje = 'Demasiados intentos fallidos. Inténtalo más tarde.';
-      else if (err?.code === 'auth/network-request-failed') mensaje = 'Error de conexión. Revisa tu red.';
+        // Verificar email (opcional) - si no está verificado, cerrar sesión y mostrar error
+        if (!usuario.emailVerified) {
+          await auth.signOut();
+          setMensajeError('Por favor, verifica tu correo electrónico antes de iniciar sesión.');
+          setMostrarModalError(true);
+          animarModal();
+          return;
+        }
 
-      setMensajeError(mensaje);
+        // 🎉 Login exitoso - Redirigir
+        console.log("🚀 Redirigiendo a pantalla principal...");
+        
+        // Guardar sesión con los datos del usuario
+        // Usamos los datos del usuario en DB si existen, o mínimos de Firebase Auth
+        const usuarioParaGuardar = {
+          uid: usuario.uid,
+          email: usuario.email ?? '',
+          nombre: usuarioEnDB?.nombre || '',
+          apellido: usuarioEnDB?.apellido || '',
+        };
+
+        // Si hay datos adicionales del usuario en DB, los incluimos
+        if (usuarioEnDB) {
+          // Mantener otros campos importantes del usuario
+          Object.assign(usuarioParaGuardar, {
+            telefono: usuarioEnDB.telefono,
+            fotoPerfil: usuarioEnDB.fotoPerfil,
+            esConductor: usuarioEnDB.esConductor,
+            rol: usuarioEnDB.rol,
+          });
+        }
+
+        await Almacenamiento.guardarUsuarioActual(usuarioParaGuardar);
+
+        // Redirigir
+        router.replace('/principal');
+
+      } catch (error: any) {
+        console.log("🔴 ERROR Firebase Auth:", error.code, error.message);
+        
+        // Lógica de decisión basada en nuestra Firebase DB
+        if (error.code === 'auth/invalid-credential' || 
+            error.code === 'auth/wrong-password') {
+          
+          if (usuarioEnDB) {
+            // Usuario EXISTE en Firebase DB pero falló el login
+            // Esto significa que la contraseña es incorrecta
+            console.log("⚠️ Usuario existe en Firebase DB pero contraseña incorrecta");
+            setMensajeError('Contraseña incorrecta. Por favor, intenta de nuevo.');
+            setMostrarModalError(true);
+            animarModal();
+          } else {
+            // Usuario NO existe en Firebase DB
+            console.log("⚠️ Usuario no existe en Firebase DB - Sugerir registro");
+            setMensajeError(`El correo ${email} no está registrado en el sistema. ¿Deseas crear una cuenta?`);
+            setMostrarModalRegistro(true);
+            animarModal();
+          }
+          
+        } else if (error.code === 'auth/too-many-requests') {
+          setMensajeError('Demasiados intentos fallidos. Por favor, espera unos minutos.');
+          setMostrarModalError(true);
+          animarModal();
+        } else if (error.code === 'auth/network-request-failed') {
+          setMensajeError('Error de conexión. Verifica tu internet.');
+          setMostrarModalError(true);
+          animarModal();
+        } else if (error.code === 'auth/user-disabled') {
+          setMensajeError('Tu cuenta ha sido deshabilitada. Contacta al administrador.');
+          setMostrarModalError(true);
+          animarModal();
+        } else {
+          setMensajeError(`Error al iniciar sesión: ${error.message}`);
+          setMostrarModalError(true);
+          animarModal();
+        }
+      }
+
+    } catch (error: any) {
+      console.log("🔴 ERROR GENERAL:", error);
+      setMensajeError('Error inesperado. Intenta nuevamente.');
       setMostrarModalError(true);
       animarModal();
     }
@@ -377,9 +549,16 @@ export default function PantallaLogin() {
                     disabled={!isValid || isSubmitting}
                     activeOpacity={0.9}
                   >
-                    <Text style={styles.textoBotonLogin}>
-                      {isSubmitting ? 'Iniciando Sesión...' : 'Ingresar'}
-                    </Text>
+                    <View style={styles.contenidoBoton}>
+                      {isSubmitting ? (
+                        <>
+                          <Text style={styles.textoBotonCargando}>Ingresando</Text>
+                          <PuntosAnimados />
+                        </>
+                      ) : (
+                        <Text style={styles.textoBotonLogin}>Ingresar</Text>
+                      )}
+                    </View>
                   </TouchableOpacity>
                 </Animated.View>
 
@@ -426,7 +605,7 @@ export default function PantallaLogin() {
               <Text style={styles.tituloModal}>¡Únete a PUCE CAR!</Text>
 
               <Text style={styles.mensajeModal}>
-                {mensajeError}. ¿Te gustaría crear una cuenta ahora?
+                {mensajeError}
               </Text>
 
               <Text style={styles.descripcionModal}>
@@ -484,7 +663,7 @@ export default function PantallaLogin() {
   );
 }
 
-// --- Styles (copiados/ajustados de la versión 2) ---
+// Styles
 const styles = StyleSheet.create({
   contenedor: { flex: 1, backgroundColor: '#0A1429' },
   fondoGradiente: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#0A1429', overflow: 'hidden' },
@@ -562,4 +741,27 @@ const styles = StyleSheet.create({
   textoBotonPrincipal: { color: '#FFFFFF', fontSize: 14, fontWeight: '600', letterSpacing: 0.5 },
   textoBotonSecundario: { color: '#6B7280', fontSize: 14, fontWeight: '500', letterSpacing: 0.5 },
   textoBotonEntendido: { color: '#FFFFFF', fontSize: 14, fontWeight: '600', letterSpacing: 0.5 },
+  contenidoBoton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  textoBotonCargando: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '600',
+    letterSpacing: 0.5,
+    marginRight: 8,
+  },
+  contenedorPuntos: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  punto: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#FFFFFF',
+    marginHorizontal: 2,
+  },
 });

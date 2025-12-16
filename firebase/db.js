@@ -9,29 +9,32 @@ import {
   update,
   query,
   orderByChild,
-  equalTo
+  equalTo,
 } from "firebase/database";
 
 import ReactNativeAsyncStorage from "@react-native-async-storage/async-storage";
 import { getReactNativePersistence, initializeAuth } from "firebase/auth";
 
 // --- Configuración de Firebase ---
+// Reemplaza con TU nueva configuración
 const firebaseConfig = {
   apiKey: "AIzaSyDTEcMQgFHR9KwZGbi0RaN_XBwnDDs7ikI",
   authDomain: "pucecar-ff3e3.firebaseapp.com",
+  databaseURL: "https://pucecar-ff3e3-default-rtdb.firebaseio.com",
   projectId: "pucecar-ff3e3",
   storageBucket: "pucecar-ff3e3.firebasestorage.app",
   messagingSenderId: "177377623789",
   appId: "1:177377623789:web:d7e21f317b433d072d16e4",
-  measurementId: "G-68RS1B3BQ6",
-  databaseURL: "https://pucecar-ff3e3-default-rtdb.firebaseio.com/",
+  measurementId: "G-68RS1B3BQ6"
 };
 
 // --- Inicialización ---
 const app = initializeApp(firebaseConfig);
+
 const auth = initializeAuth(app, {
   persistence: getReactNativePersistence(ReactNativeAsyncStorage),
 });
+
 const db = getDatabase(app);
 
 // --- Referencias globales ---
@@ -41,19 +44,17 @@ export const refs = {
   pasajeros: ref(db, "pasajeros"),
   rutas: ref(db, "rutas"),
   viajes: ref(db, "viajes"),
+  reservas: ref(db, "reservas"), 
   calificaciones: ref(db, "calificaciones"),
-  tokens: ref(db, "tokens"), 
+  tokens: ref(db, "tokens"),
 };
 
 // --- Funciones CRUD ---
-
 export const guardarUsuario = async (uid, usuario) => {
   const snapshot = await get(ref(db, `usuarios/${uid}`));
-
   if (snapshot.exists()) {
     throw new Error("Ya existe un usuario con este UID");
   }
-
   await set(ref(db, `usuarios/${uid}`), usuario);
   return { id: uid, ...usuario };
 };
@@ -84,25 +85,22 @@ export const registrarUsuarioCompleto = async ({
 
   await guardarUsuario(uid, usuarioData);
 
-  // Crear pasajero si no existe
   const pasajeroSnap = await get(ref(db, `pasajeros/${uid}`));
   if (!pasajeroSnap.exists()) {
-    const pasajeroData = {
+    await set(ref(db, `pasajeros/${uid}`), {
       nombres,
       apellidos,
       email,
       telefono,
       usuario_id: uid,
       fecha_creacion: new Date().toISOString(),
-    };
-    await set(ref(db, `pasajeros/${uid}`), pasajeroData);
+    });
   }
 
-  // Crear conductor si aplica
   if (esConductor) {
     const conductorSnap = await get(ref(db, `conductores/${uid}`));
     if (!conductorSnap.exists()) {
-      const conductorData = {
+      await set(ref(db, `conductores/${uid}`), {
         nombres,
         apellidos,
         email,
@@ -111,12 +109,10 @@ export const registrarUsuarioCompleto = async ({
         fecha_creacion: new Date().toISOString(),
         viajes_completados: 0,
         rating: 5,
-      };
-      await set(ref(db, `conductores/${uid}`), conductorData);
+      });
     }
   }
 
-  // Inicializar calificaciones vacías
   await set(ref(db, `calificaciones/${uid}`), {});
 
   return { uid, ...usuarioData };
@@ -124,8 +120,9 @@ export const registrarUsuarioCompleto = async ({
 
 export const guardarRuta = async (ruta) => {
   const nuevoRef = push(refs.rutas);
-  await set(nuevoRef, ruta);
-  return { id: nuevoRef.key, ...ruta };
+  const datos = { ...ruta, creadoEn: Date.now() };
+  await set(nuevoRef, datos);
+  return { id: nuevoRef.key, ...datos };
 };
 
 export const guardarViaje = async (viaje) => {
@@ -154,176 +151,185 @@ export const listar = async (ruta) => {
   return snapshot.exists() ? snapshot.val() : {};
 };
 
-// --- Funciones específicas para conductores ---
-
-/**
- * Crea un nuevo conductor en la base de datos
- */
+// --- Conductores ---
 export const crearConductor = async (conductorData) => {
   const nuevoRef = push(refs.conductores);
   await set(nuevoRef, conductorData);
   return nuevoRef.key;
 };
 
-/**
- * Actualiza un conductor existente
- */
 export const actualizarConductor = async (conductorId, cambios) => {
   await update(ref(db, `conductores/${conductorId}`), cambios);
 };
 
-/**
- * Obtiene un conductor por su ID
- */
 export const obtenerConductorPorId = async (conductorId) => {
   const snapshot = await get(ref(db, `conductores/${conductorId}`));
   return snapshot.exists() ? { id: conductorId, ...snapshot.val() } : null;
 };
 
-/**
- * Obtiene un conductor por el ID de usuario
- */
 export const obtenerConductorPorUsuarioId = async (usuarioId) => {
   const q = query(refs.conductores, orderByChild("usuario_id"), equalTo(usuarioId));
   const snapshot = await get(q);
-  
+
   if (snapshot.exists()) {
-    const conductores = snapshot.val();
-    const conductorId = Object.keys(conductores)[0];
-    return { id: conductorId, ...conductores[conductorId] };
+    const datos = snapshot.val();
+    const id = Object.keys(datos)[0];
+    return { id, ...datos[id] };
   }
   return null;
 };
 
-/**
- * Obtiene un conductor por email (autocamico)
- */
-export const obtenerConductorPorEmail = async (email) => {
-  const q = query(refs.conductores, orderByChild("autocamico"), equalTo(email));
-  const snapshot = await get(q);
-  
-  if (snapshot.exists()) {
-    const conductores = snapshot.val();
-    const conductorId = Object.keys(conductores)[0];
-    return { id: conductorId, ...conductores[conductorId] };
-  }
-  return null;
-};
-
-// --- Funciones de validación para placas y teléfonos ---
-
-/**
- * Valida si una placa ya existe en la base de datos
- * @param {string} placa - La placa a validar
- * @param {string} usuarioIdExcluir - Opcional: ID de usuario a excluir (para edición)
- * @returns {Promise<boolean>} True si la placa existe, false si no
- */
 export const validarPlacaExistente = async (placa, usuarioIdExcluir = null) => {
-  try {
-    const q = query(refs.conductores, orderByChild("placa"), equalTo(placa));
-    const snapshot = await get(q);
-    
-    if (snapshot.exists()) {
-      const conductores = snapshot.val();
-      
-      // Si se proporciona usuarioIdExcluir, verificar si la placa pertenece a otro conductor
-      if (usuarioIdExcluir) {
-        for (const [conductorId, conductorData] of Object.entries(conductores)) {
-          if (conductorData.usuario_id !== usuarioIdExcluir) {
-            return true; // Placa existe y pertenece a otro conductor
-          }
-        }
-        return false; // Placa existe pero pertenece al mismo usuario
-      }
-      return true; // Placa existe (para nuevo registro)
+  const q = query(refs.conductores, orderByChild("placa"), equalTo(placa));
+  const snapshot = await get(q);
+
+  if (!snapshot.exists()) return false;
+
+  const lista = snapshot.val();
+
+  if (usuarioIdExcluir) {
+    for (const data of Object.values(lista)) {
+      if (data.usuario_id !== usuarioIdExcluir) return true;
     }
     return false;
-  } catch (error) {
-    console.error("Error validando placa:", error);
-    return false;
   }
+
+  return true;
 };
 
-/**
- * Valida si un teléfono ya existe en la base de datos
- * @param {string} telefono - El teléfono a validar
- * @param {string} usuarioIdExcluir - Opcional: ID de usuario a excluir (para edición)
- * @returns {Promise<boolean>} True si el teléfono existe, false si no
- */
 export const validarTelefonoExistente = async (telefono, usuarioIdExcluir = null) => {
-  try {
-    const q = query(refs.conductores, orderByChild("telefono"), equalTo(telefono));
-    const snapshot = await get(q);
-    
-    if (snapshot.exists()) {
-      const conductores = snapshot.val();
-      
-      // Si se proporciona usuarioIdExcluir, verificar si el teléfono pertenece a otro conductor
-      if (usuarioIdExcluir) {
-        for (const [conductorId, conductorData] of Object.entries(conductores)) {
-          if (conductorData.usuario_id !== usuarioIdExcluir) {
-            return true; // Teléfono existe y pertenece a otro conductor
-          }
-        }
-        return false; // Teléfono existe pero pertenece al mismo usuario
-      }
-      return true; // Teléfono existe (para nuevo registro)
+  const q = query(refs.conductores, orderByChild("telefono"), equalTo(telefono));
+  const snapshot = await get(q);
+
+  if (!snapshot.exists()) return false;
+
+  const lista = snapshot.val();
+
+  if (usuarioIdExcluir) {
+    for (const data of Object.values(lista)) {
+      if (data.usuario_id !== usuarioIdExcluir) return true;
     }
     return false;
-  } catch (error) {
-    console.error("Error validando teléfono:", error);
-    return false;
   }
+
+  return true;
 };
 
-/**
- * Obtiene todos los conductores
- */
 export const obtenerTodosConductores = async () => {
   const snapshot = await get(refs.conductores);
   if (!snapshot.exists()) return [];
-  
-  const conductores = snapshot.val();
-  return Object.entries(conductores).map(([id, data]) => ({ id, ...data }));
+  return Object.entries(snapshot.val()).map(([id, data]) => ({ id, ...data }));
 };
 
-/**
- * Verifica si un usuario ya tiene un conductor registrado
- */
 export const usuarioTieneConductor = async (usuarioId) => {
   const conductor = await obtenerConductorPorUsuarioId(usuarioId);
   return conductor !== null;
 };
 
-// --- Funciones para operaciones específicas ---
-
-/**
- * Actualiza el rating de un conductor
- */
 export const actualizarRatingConductor = async (conductorId, nuevoRating) => {
   await update(ref(db, `conductores/${conductorId}`), { rating: nuevoRating });
 };
 
-/**
- * Incrementa el contador de viajes completados
- */
 export const incrementarViajesCompletados = async (conductorId) => {
   const conductor = await obtenerConductorPorId(conductorId);
-  if (conductor) {
-    const nuevosViajes = (conductor.viajes_completados || 0) + 1;
-    await update(ref(db, `conductores/${conductorId}`), { 
-      viajes_completados: nuevosViajes 
-    });
-  }
+  const nuevos = (conductor?.viajes_completados || 0) + 1;
+  await update(ref(db, `conductores/${conductorId}`), {
+    viajes_completados: nuevos,
+  });
 };
 
-/**
- * Actualiza los asientos disponibles de un conductor
- */
 export const actualizarAsientosDisponibles = async (conductorId, asientos) => {
-  await update(ref(db, `conductores/${conductorId}`), { 
-    asientos_disponibles: asientos 
-  });
+  await update(ref(db, `conductores/${conductorId}`), { asientos_disponibles: asientos });
+};
+
+  export const guardarReservaDB = async (reserva) => {
+    try {
+      const nuevoRef = push(refs.reservas);
+      const datos = { 
+        ...reserva,
+        // ❌ ELIMINA 'creadoEn: Date.now()' 
+        fechaCreacion: new Date().toISOString()
+      };
+      await set(nuevoRef, datos);
+      return { id: nuevoRef.key, ...datos }; // ✅ Este ID es correcto
+    } catch (error) {
+      console.error('Error guardando reserva:', error);
+      throw error;
+    }
+  };
+
+  export const obtenerReservasPorUsuario = async (usuarioUid) => {
+    try {
+      const q = query(refs.reservas, orderByChild('usuarioUid'), equalTo(usuarioUid));
+      const snapshot = await get(q);
+      
+      if (!snapshot.exists()) return [];
+      
+      return Object.entries(snapshot.val()).map(([id, reserva]) => ({
+        id,
+        ...reserva
+      }));
+    } catch (error) {
+      console.error('Error obteniendo reservas del usuario:', error);
+      return [];
+    }
+  };
+
+  export const obtenerReservasPorConductorUid = async (conductorUid) => {
+    try {
+      const q = query(refs.reservas, orderByChild('conductorUid'), equalTo(conductorUid));
+      const snapshot = await get(q);
+      
+      if (!snapshot.exists()) return [];
+      
+      return Object.entries(snapshot.val()).map(([id, reserva]) => ({
+        id,
+        ...reserva
+      }));
+    } catch (error) {
+      console.error('Error obteniendo reservas del conductor:', error);
+      return [];
+    }
+  };
+
+  export const obtenerReservasPorRuta = async (rutaId) => {
+    try {
+      const q = query(refs.reservas, orderByChild('rutaId'), equalTo(rutaId));
+      const snapshot = await get(q);
+      
+      if (!snapshot.exists()) return [];
+      
+      return Object.entries(snapshot.val()).map(([id, reserva]) => ({
+        id,
+        ...reserva
+      }));
+    } catch (error) {
+      console.error('Error obteniendo reservas por ruta:', error);
+      return [];
+    }
+  };
+
+  export const actualizarEstadoReserva = async (reservaId, nuevoEstado) => {
+    try {
+      await update(ref(db, `reservas/${reservaId}`), { 
+        estado: nuevoEstado,
+        fechaActualizacion: new Date().toISOString()
+      });
+      return true;
+    } catch (error) {
+      console.error('Error actualizando estado de la reserva:', error);
+      throw error;
+    }
+  };
+
+export const eliminarReservaDB = async (reservaId) => {
+  try {
+    await remove(ref(db, `reservas/${reservaId}`));
+    return true;
+  } catch (error) {
+    console.error('Error eliminando reserva:', error);
+    throw error;
+  }
 };
 
 export { auth, db };
