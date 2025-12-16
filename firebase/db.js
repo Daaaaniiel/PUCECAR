@@ -242,6 +242,7 @@ export const actualizarAsientosDisponibles = async (conductorId, asientos) => {
   await update(ref(db, `conductores/${conductorId}`), { asientos_disponibles: asientos });
 };
 
+<<<<<<< HEAD
   export const guardarReservaDB = async (reserva) => {
     try {
       const nuevoRef = push(refs.reservas);
@@ -332,4 +333,6 @@ export const eliminarReservaDB = async (reservaId) => {
   }
 };
 
+=======
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
 export { auth, db };

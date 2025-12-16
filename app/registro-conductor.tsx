@@ -970,7 +970,13 @@ export default function PantallaRegistroConductor() {
 
     setTimeout(() => {
       setMostrarModalExito(false);
+<<<<<<< HEAD
       router.replace('/principal?tab=conductor');
+=======
+      router.push('/principal');
+      // CAMBIA ESTA LÍNEA ↑ POR ESTA ↓
+      router.push('/principal?tab=conductor');
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
     }, 2000);
   };
 
@@ -1199,9 +1205,13 @@ export default function PantallaRegistroConductor() {
             >
               <ArrowLeft size={24} color="#FFFFFF" />
             </TouchableOpacity>
+<<<<<<< HEAD
             <Text style={styles.tituloEncabezado}>
               {modoEdicion ? 'Editar Perfil de Conductor' : 'Registro de Conductor'}
             </Text>
+=======
+            <Text style={styles.tituloEncabezado}>Registro de Conductor</Text>
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
             <View style={styles.espacioVacio} />
           </View>
 
@@ -1629,7 +1639,11 @@ export default function PantallaRegistroConductor() {
               >
                 <CheckCircle size={20} color="#FFFFFF" />
                 <Text style={styles.textoBotonEnviar}>
+<<<<<<< HEAD
                   {enviando ? 'Procesando...' : (modoEdicion ? 'Actualizar Perfil' : 'Completar Registro')}
+=======
+                  {enviando ? 'Procesando...' : 'Completar Registro'}
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
                 </Text>
               </TouchableOpacity>
             </Animated.View>
@@ -1656,6 +1670,7 @@ export default function PantallaRegistroConductor() {
                   <CheckCircle size={32} color="#00B0FF" />
                 </View>
               </View>
+<<<<<<< HEAD
               <Text style={styles.tituloModal}>
                 {modoEdicion ? '¡Perfil Actualizado!' : '¡Conductor Registrado!'}
               </Text>
@@ -1664,6 +1679,11 @@ export default function PantallaRegistroConductor() {
                   ? 'Tu perfil de conductor ha sido actualizado exitosamente'
                   : 'Tu perfil de conductor ha sido creado exitosamente'
                 }
+=======
+              <Text style={styles.tituloModal}>¡Conductor Registrado!</Text>
+              <Text style={styles.mensajeModal}>
+                Tu perfil de conductor ha sido creado exitosamente
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
               </Text>
               <Text style={styles.descripcionModal}>
                 Ahora puedes comenzar a publicar tus rutas y compartir viajes con la comunidad PUCE

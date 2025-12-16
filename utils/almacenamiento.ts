@@ -18,6 +18,7 @@ import {
   orderByChild,
   equalTo
 } from "firebase/database";
+<<<<<<< HEAD
 import { 
   guardarReservaDB,
   obtenerReservasPorUsuario, 
@@ -27,13 +28,18 @@ import {
   obtenerNodo,
   obtenerConductorPorUsuarioId
 } from "@/firebase/db";
+=======
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
 
 // Funciones de formateo para distancias y duraciones
 const formatarDistancia = (metros: number): string => {
   if (metros < 1000) return `${Math.round(metros)} m`;
   return `${(metros / 1000).toFixed(1)} km`;
 };
+<<<<<<< HEAD
 
+=======
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
 const formatarDuracion = (segundos: number): string => {
   const minutos = Math.round(segundos / 60);
   if (minutos < 60) return `${minutos} min`;
@@ -50,7 +56,7 @@ export interface Usuario {
   email: string;
   password?: string;
   telefono?: string;
-  fotoPerfil?: string;
+  fotoPerfil?: string; // Ahora será Base64
   esConductor?: boolean;
   rol?: string;
 }
@@ -110,6 +116,7 @@ export interface Ruta {
     direccion: string;
     coordenadas: { latitude: number; longitude: number };
   };
+<<<<<<< HEAD
   fecha_completada?: string;
   fecha_desactivacion?: string;
   motivo_desactivacion?: string;
@@ -143,6 +150,8 @@ interface Reserva {
   motivoCompletada?: string;
   creadoEn?: number;
   [key: string]: any;
+=======
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
 }
 
 // Extender globalThis con nuestra propiedad
@@ -182,11 +191,16 @@ const obtenerTodasLasRutas = async (): Promise<any[]> => {
 
     return rutas;
   } catch (error) {
+<<<<<<< HEAD
+=======
+    console.error('Error obteniendo todas las rutas:', error);
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
     return [];
   }
 };
 
 // Función para convertir imagen a Base64
+<<<<<<< HEAD
 const convertirImagenABase64 = async (uri: string): Promise<string> => {
   try {
     console.log('🔄 Convirtiendo imagen a Base64...');
@@ -467,6 +481,46 @@ const limpiarReservasCanceladasExpiradas = async (): Promise<number> => {
     return 0;
   }
 };
+=======
+  const convertirImagenABase64 = async (uri: string): Promise<string> => {
+    try {
+      console.log('🔄 Convirtiendo imagen a Base64...');
+      
+      // USAR API LEGACY
+      const base64 = await FileSystem.readAsStringAsync(uri, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+      
+      const imagenBase64 = `data:image/jpeg;base64,${base64}`;
+      console.log('✅ Imagen convertida a Base64, tamaño:', imagenBase64.length);
+      return imagenBase64;
+    } catch (error) {
+      console.error('❌ Error convirtiendo imagen a Base64:', error);
+      throw error;
+    }
+  };
+
+// Función para optimizar imagen antes de convertir a Base64
+  const optimizarYConvertirImagen = async (uri: string): Promise<string> => {
+    try {
+      console.log('🔄 Optimizando imagen...');
+      
+      // Reducir tamaño y comprimir
+      const manipResult = await ImageManipulator.manipulateAsync(
+        uri,
+        [{ resize: { width: 400, height: 400 } }],
+        { compress: 0.7, format: ImageManipulator.SaveFormat.JPEG }
+      );
+      
+      console.log('✅ Imagen optimizada, convirtiendo a Base64...');
+      return await convertirImagenABase64(manipResult.uri);
+    } catch (error) {
+      console.error('❌ Error optimizando imagen:', error);
+      // Si falla la optimización, intentar con la imagen original
+      return await convertirImagenABase64(uri);
+    }
+  };
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
 
 export const Almacenamiento = {
   // -------------------------------------------------
@@ -483,7 +537,11 @@ export const Almacenamiento = {
           id,
           ...valores,
         }))
+<<<<<<< HEAD
         .filter(ruta => ruta.activo !== false);
+=======
+        .filter(ruta => ruta.activo !== false); // SOLO RUTAS ACTIVAS
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
 
       callback(rutas);
     });
@@ -501,7 +559,11 @@ export const Almacenamiento = {
           id,
           ...valores,
         }))
+<<<<<<< HEAD
         .filter(ruta => ruta.activo !== false);
+=======
+        .filter(ruta => ruta.activo !== false); // SOLO RUTAS ACTIVAS
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
 
       return rutas;
     } catch (error) {
@@ -523,10 +585,18 @@ export const Almacenamiento = {
       console.log('📸 Iniciando subida de foto...');
       console.log('👤 Subiendo foto para usuario:', usuario.uid);
       
+<<<<<<< HEAD
+=======
+      // Optimizar y convertir a Base64
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
       const imagenBase64 = await optimizarYConvertirImagen(uri);
       
       console.log('✅ Imagen procesada, guardando en Realtime Database...');
       
+<<<<<<< HEAD
+=======
+      // Guardar en Realtime Database
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
       const updates: any = {};
       updates[`usuarios/${usuario.uid}/fotoPerfil`] = imagenBase64;
       
@@ -534,6 +604,10 @@ export const Almacenamiento = {
       
       console.log('✅ Foto guardada en Realtime Database');
       
+<<<<<<< HEAD
+=======
+      // Actualizar usuario local
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
       const usuarioActualizado = {
         ...usuario,
         fotoPerfil: imagenBase64
@@ -567,13 +641,24 @@ export const Almacenamiento = {
   // Gestión automática de rutas expiradas
   // -------------------
   inicializarVerificacionRutas: () => {
+<<<<<<< HEAD
+=======
+    // Verificar cada hora (300,000 ms)
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
     const intervalo = setInterval(() => {
       Almacenamiento.verificarYDesactivarRutasExpiradas();
     }, 60 * 60 * 1000);
 
+<<<<<<< HEAD
     Almacenamiento.verificarYDesactivarRutasExpiradas();
 
     return intervalo;
+=======
+    // Verificar inmediatamente al iniciar
+    Almacenamiento.verificarYDesactivarRutasExpiradas();
+
+    return intervalo; // Para poder limpiar el intervalo si es necesario
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
   },
 
   verificarYDesactivarRutasExpiradas: async () => {
@@ -603,6 +688,7 @@ export const Almacenamiento = {
     try {
       if (!ruta.hora_salida) return false;
       
+<<<<<<< HEAD
       const [horas, minutos] = ruta.hora_salida.split(':').map(Number);
       const hoy = new Date(fechaReferencia);
       
@@ -611,6 +697,20 @@ export const Almacenamiento = {
       
       const fechaExpiracion = new Date(fechaSalida);
       fechaExpiracion.setHours(fechaSalida.getHours() + 1);
+=======
+      // Convertir la hora de salida a Date
+      const [horas, minutos] = ruta.hora_salida.split(':').map(Number);
+      const hoy = new Date(fechaReferencia);
+      
+      // Crear fecha de salida (hoy a la hora programada)
+      const fechaSalida = new Date(hoy);
+      fechaSalida.setHours(horas, minutos, 0, 0);
+      
+      // Si la hora programada es anterior a la hora actual, asumimos que es para hoy
+      // Si es posterior, podría ser para mañana, pero por simplicidad asumimos hoy
+      const fechaExpiracion = new Date(fechaSalida);
+      fechaExpiracion.setHours(fechaSalida.getHours() + 1); // +1 hora
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
       
       return fechaExpiracion < fechaReferencia;
     } catch (error) {
@@ -619,7 +719,26 @@ export const Almacenamiento = {
     }
   },
 
+<<<<<<< HEAD
   // Obtener rutas del conductor 
+=======
+  desactivarRutaAutomaticamente: async (rutaId: string) => {
+    try {
+      await update(ref(db, `rutas/${rutaId}`), { 
+        activo: false,
+        motivo_desactivacion: 'expirada_automaticamente',
+        fecha_desactivacion: new Date().toISOString()
+      });
+      console.log(`🕒 Ruta ${rutaId} desactivada automáticamente por expiración`);
+    } catch (error) {
+      console.error('Error desactivando ruta automáticamente:', error);
+    }
+  },
+
+  // -------------------
+  // Obtener rutas del conductor (activas e inactivas)
+  // -------------------
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
   obtenerRutasConductor: async (): Promise<{ activas: any[], historial: any[] }> => {
     try {
       const conductor = await Almacenamiento.obtenerConductor();
@@ -631,6 +750,7 @@ export const Almacenamiento = {
         ruta.conductor_id === conductor.usuario_id || ruta.placa === conductor.placa
       );
 
+<<<<<<< HEAD
       const esRutaCompletada = (ruta: any): boolean => {
         try {
           const horaSalida = ruta.hora_salida || ruta.horaSalida;
@@ -684,12 +804,20 @@ export const Almacenamiento = {
       console.log(`📊 Rutas conductor: ${activas.length} activas, ${historial.length} en historial`);
       return { activas, historial };
       
+=======
+      // Separar en activas e inactivas
+      const activas = rutasConductor.filter(ruta => ruta.activo === true);
+      const historial = rutasConductor.filter(ruta => ruta.activo === false);
+
+      return { activas, historial };
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
     } catch (error) {
       console.error('Error obteniendo rutas del conductor:', error);
       return { activas: [], historial: [] };
     }
   },
 
+<<<<<<< HEAD
   verificarYMarcarRutasCompletadas: async (): Promise<number> => {
     try {
       console.log('🔍 Verificando rutas para marcar como completadas...');
@@ -816,6 +944,8 @@ export const Almacenamiento = {
     }
   },
 
+=======
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
   // -------------------
   // Usuario actual
   // -------------------
@@ -825,6 +955,10 @@ export const Almacenamiento = {
     AsyncStorage.setItem('usuarioActual', JSON.stringify(usuario))
       .catch(error => console.error('Error guardando usuario en AsyncStorage:', error));
     setTimeout(() => {
+<<<<<<< HEAD
+=======
+      // Backend Render - sin await
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
       fetch("https://pucecar-back.onrender.com/registrar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -836,6 +970,10 @@ export const Almacenamiento = {
         }),
       }).catch(err => console.error("Error enviando usuario a Render:", err));
 
+<<<<<<< HEAD
+=======
+      // Sincronización
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
       Almacenamiento.sincronizarUsuariosConRender()
         .catch(err => console.error("Error en sincronización:", err));
     }, 0);
@@ -851,6 +989,10 @@ export const Almacenamiento = {
       const rutaExistente = await obtenerRutaPorId(rutaId);
       if (!rutaExistente) throw new Error("Ruta no encontrada");
 
+<<<<<<< HEAD
+=======
+      // Verificar propiedad
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
       const esPropietario = 
         rutaExistente.conductor_id === conductor.usuario_id || 
         rutaExistente.placa === conductor.placa;
@@ -859,15 +1001,23 @@ export const Almacenamiento = {
         throw new Error("No tienes permiso para eliminar esta ruta");
       }
 
+<<<<<<< HEAD
       await Almacenamiento.cancelarReservasDeRuta(rutaId, 'ruta_eliminada');
       
+=======
+      // Desactivar la ruta con motivo
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
       await update(ref(db, `rutas/${rutaId}`), { 
         activo: false,
         motivo_desactivacion: 'eliminada_por_conductor',
         fecha_desactivacion: new Date().toISOString()
       });
+<<<<<<< HEAD
       
       console.log(`✅ Ruta ${rutaId} eliminada (borrado lógico)`);
+=======
+      console.log(`Ruta ${rutaId} desactivada correctamente`);
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
 
     } catch (error) {
       console.error('Error eliminando ruta:', error);
@@ -1045,7 +1195,7 @@ export const Almacenamiento = {
   },
 
   // -------------------
-  // Conductor
+  // Conductor (VERSIÓN COMPLETA del primer archivo)
   // -------------------
   guardarConductor: async (conductor: Conductor) => {
     const usuarioActual = await Almacenamiento.obtenerUsuarioActual();
@@ -1053,6 +1203,10 @@ export const Almacenamiento = {
 
     console.log('🔍 Buscando conductor existente para usuario:', usuarioActual.uid);
 
+<<<<<<< HEAD
+=======
+    // Buscar si ya existe un conductor para este usuario
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
     const snapshot = await get(ref(db, "conductores"));
     let conductorExistente = null;
     let conductorId: string;
@@ -1060,6 +1214,10 @@ export const Almacenamiento = {
     if (snapshot.exists()) {
       const conductores: Record<string, Conductor> = snapshot.val();
       
+<<<<<<< HEAD
+=======
+      // Buscar por usuario_id
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
       const encontrado = Object.entries(conductores).find(
         ([, c]) => c.usuario_id === usuarioActual.uid
       );
@@ -1071,10 +1229,18 @@ export const Almacenamiento = {
     }
 
     if (conductorExistente) {
+<<<<<<< HEAD
+=======
+      // ✅ ACTUALIZAR CONDUCTOR EXISTENTE
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
       conductorId = conductorExistente.id;
       
       console.log('🔄 Actualizando conductor existente:', conductorId);
       
+<<<<<<< HEAD
+=======
+      // Crear datos actualizados sin el campo id
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
       const datosActualizados = {
         ...conductorExistente,
         ...conductor,
@@ -1083,6 +1249,10 @@ export const Almacenamiento = {
         fecha_creacion: conductorExistente.fecha_creacion
       };
 
+<<<<<<< HEAD
+=======
+      // Remover el campo id para evitar duplicación
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
       const { id, ...datosParaGuardar } = datosActualizados as any;
 
       await set(ref(db, `conductores/${conductorId}`), datosParaGuardar);
@@ -1090,6 +1260,10 @@ export const Almacenamiento = {
       
       return { id: conductorId, ...datosParaGuardar };
     } else {
+<<<<<<< HEAD
+=======
+      // ✅ CREAR NUEVO CONDUCTOR - DEJAR QUE FIREBASE ASIGNE EL ID
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
       console.log('🆕 Creando NUEVO conductor para usuario:', usuarioActual.uid);
       
       const conductorData = {
@@ -1107,9 +1281,17 @@ export const Almacenamiento = {
         autocamico: usuarioActual.email,
       };
 
+<<<<<<< HEAD
       const nuevoRef = push(ref(db, 'conductores'));
       await set(nuevoRef, conductorData);
       
+=======
+      // Crear nueva referencia y dejar que Firebase asigne el ID automáticamente
+      const nuevoRef = push(ref(db, 'conductores'));
+      await set(nuevoRef, conductorData);
+      
+      // Obtener el ID que Firebase asignó automáticamente
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
       conductorId = nuevoRef.key!;
       console.log('✅ NUEVO conductor creado con ID (Firebase):', conductorId);
 
@@ -1128,10 +1310,18 @@ export const Almacenamiento = {
 
     const conductores: Record<string, Conductor> = snapshot.val();
 
+<<<<<<< HEAD
+=======
+    // Buscar por usuario_id primero
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
     let encontrado = Object.entries(conductores).find(
       ([, c]) => c.usuario_id === usuarioActual.uid
     );
 
+<<<<<<< HEAD
+=======
+    // Si no se encuentra, buscar por autocamico (email)
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
     if (!encontrado) {
       encontrado = Object.entries(conductores).find(
         ([, c]) => c.autocamico === usuarioActual.email
@@ -1144,6 +1334,10 @@ export const Almacenamiento = {
     return { 
       id, 
       ...conductor,
+<<<<<<< HEAD
+=======
+      // ✅ Asegurar que tenemos usuario_id
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
       usuario_id: conductor.usuario_id || usuarioActual.uid
     };
   },
@@ -1157,12 +1351,16 @@ export const Almacenamiento = {
   },
 
   // -------------------
-  // Rutas
+  // Rutas - CORREGIDO PROBLEMA DE EDICIÓN
   // -------------------
   obtenerRutaPorId: async (rutaId: string): Promise<any> => {
     return await obtenerRutaPorId(rutaId);
   },
   
+<<<<<<< HEAD
+=======
+  // FUNCIÓN GUARDAR RUTA CORREGIDA - SIN ERROR DE FECHA_CREACION
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
   guardarRuta: async (ruta: any) => {
     const usuarioActual = await Almacenamiento.obtenerUsuarioActual();
     if (!usuarioActual) throw new Error("No hay usuario logueado");
@@ -1170,8 +1368,15 @@ export const Almacenamiento = {
     const conductor = await Almacenamiento.obtenerConductor();
     if (!conductor) throw new Error("No se encontró conductor asociado");
 
+<<<<<<< HEAD
     const todasLasRutas = await obtenerTodasLasRutas();
 
+=======
+    // OBTENER TODAS LAS RUTAS para validación
+    const todasLasRutas = await obtenerTodasLasRutas();
+
+    // SOLO PARA CREACIÓN (sin ID): Verificar si ya tiene ruta activa
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
     if (!ruta.id) {
       const rutasActivasConductor = todasLasRutas.filter(r => {
         const coincideConductor = r.conductor_id === conductor.usuario_id || r.placa === conductor.placa;
@@ -1184,20 +1389,41 @@ export const Almacenamiento = {
       }
     }
 
+<<<<<<< HEAD
     const datosRuta: any = {
       conductor_id: conductor.usuario_id,
       conductor: `${conductor.nombres} ${conductor.apellidos}`,
       placa: conductor.placa,
+=======
+    // PREPARAR DATOS EN FORMATO EXACTO - EVITAR UNDEFINED
+    const datosRuta: any = {
+      // IDENTIFICACIÓN DEL CONDUCTOR
+      conductor_id: conductor.usuario_id,
+      conductor: `${conductor.nombres} ${conductor.apellidos}`,
+      placa: conductor.placa,
+
+      // DATOS DEL VEHÍCULO (desde conductor)
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
       modeloCarro: conductor.marca_auto || 'Vehículo',
       colorCarro: conductor.color_auto,
       telefono: conductor.telefono,
       rating: conductor.rating || 5,
+<<<<<<< HEAD
+=======
+
+      // DATOS BÁSICOS DE LA RUTA
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
       origen: ruta.origen || '',
       destino: ruta.destino || '',
       hora_salida: ruta.hora_salida || '',
       precio: ruta.precio || `$${(ruta.precio_numero || 0).toFixed(2)}`,
       precio_numero: ruta.precio_numero || parseFloat(ruta.precio) || 0,
       activo: true,
+<<<<<<< HEAD
+=======
+      
+      // DATOS ADICIONALES DE LA RUTA
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
       asientosDisponibles: ruta.asientosDisponibles || parseInt(ruta.asientos) || 4,
       coordenadas: ruta.coordenadas || {},
       ruta: ruta.ruta || [],
@@ -1212,12 +1438,20 @@ export const Almacenamiento = {
     let id: string;
 
     if (ruta.id) {
+<<<<<<< HEAD
+=======
+      // EDICIÓN: Verificar que el conductor sea dueño de la ruta
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
       const rutaExistente = await obtenerRutaPorId(ruta.id);
       
       if (!rutaExistente) {
         throw new Error("No se encontró la ruta a editar");
       }
 
+<<<<<<< HEAD
+=======
+      // Validar propiedad por conductor_id O placa
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
       const esPropietario = 
         rutaExistente.conductor_id === conductor.usuario_id || 
         rutaExistente.placa === conductor.placa;
@@ -1226,13 +1460,24 @@ export const Almacenamiento = {
         throw new Error("No tienes permiso para editar esta ruta");
       }
 
+<<<<<<< HEAD
+=======
+      // MANTENER campos existentes importantes
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
       datosRuta.activo = rutaExistente.activo !== false;
       datosRuta.fecha_creacion = rutaExistente.fecha_creacion || new Date().toISOString();
       
       id = ruta.id;
       
+<<<<<<< HEAD
       await set(ref(db, `rutas/${id}`), datosRuta);
     } else {
+=======
+      // CORRECCIÓN: Usar set en lugar de update para evitar problemas con undefined
+      await set(ref(db, `rutas/${id}`), datosRuta);
+    } else {
+      // CREACIÓN: Nueva ruta
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
       datosRuta.fecha_creacion = new Date().toISOString();
       id = await dbOps.crearRuta(datosRuta);
     }
@@ -1336,8 +1581,68 @@ export const Almacenamiento = {
   // -------------------
   // SISTEMA DE RESERVAS
   // -------------------
+<<<<<<< HEAD
 
   eliminarReservaDB: async (reservaId: string): Promise<boolean> => {
+=======
+  guardarReserva: async (reserva: any): Promise<boolean> => {
+    try {
+      console.log('Guardando reserva:', reserva);
+      
+      const usuario = await Almacenamiento.obtenerUsuarioActual();
+      if (!usuario) {
+        throw new Error('No hay usuario logueado');
+      }
+
+      // Obtener reservas existentes
+      const reservasExistentes = await Almacenamiento.obtenerMisReservas();
+      
+      // Verificar si ya existe una reserva para esta ruta
+      const reservaExistente = reservasExistentes.find(r => 
+        r.rutaId === reserva.rutaId && r.estado === 'confirmada'
+      );
+      
+      if (reservaExistente) {
+        throw new Error('Ya tienes una reserva activa para esta ruta');
+      }
+
+      // Agregar la nueva reserva
+      const nuevasReservas = [reserva, ...reservasExistentes];
+      
+      // Guardar en AsyncStorage
+      await AsyncStorage.setItem(
+        `reservas_${usuario.uid}`, 
+        JSON.stringify(nuevasReservas)
+      );
+      
+      console.log('Reserva guardada exitosamente:', reserva.id);
+      return true;
+    } catch (error) {
+      console.error('Error guardando reserva:', error);
+      throw error;
+    }
+  },
+
+  obtenerMisReservas: async (): Promise<any[]> => {
+    try {
+      const usuario = await Almacenamiento.obtenerUsuarioActual();
+      if (!usuario) return [];
+
+      const reservasString = await AsyncStorage.getItem(`reservas_${usuario.uid}`);
+      
+      if (!reservasString) return [];
+      
+      const reservas = JSON.parse(reservasString);
+      console.log('Reservas obtenidas:', reservas.length);
+      return reservas;
+    } catch (error) {
+      console.error('Error obteniendo reservas:', error);
+      return [];
+    }
+  },
+
+  eliminarReserva: async (reservaId: string): Promise<boolean> => {
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
     try {
       console.log('Eliminando reserva:', reservaId);
       
@@ -1361,6 +1666,7 @@ export const Almacenamiento = {
       throw error;
     }
   },
+<<<<<<< HEAD
 
   escucharReservasConductor: (callback: (reservas: any[]) => void) => {
     return new Promise((resolve, reject) => {
@@ -1728,6 +2034,9 @@ export const Almacenamiento = {
     }
   },
 
+=======
+  
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
   // -------------------
   // Actualizar usuario
   // -------------------
@@ -1739,6 +2048,10 @@ export const Almacenamiento = {
 
       console.log('Actualizando usuario en Firebase:', usuario.uid);
       
+<<<<<<< HEAD
+=======
+      // Actualizar en Firebase Realtime Database
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
       await update(ref(db, `usuarios/${usuario.uid}`), {
         nombre: usuario.nombre,
         apellido: usuario.apellido,
@@ -1747,13 +2060,24 @@ export const Almacenamiento = {
         fotoPerfil: usuario.fotoPerfil || '', 
         esConductor: usuario.esConductor || false,
         rol: usuario.rol || 'usuario',
+<<<<<<< HEAD
       });
 
+=======
+        // No actualizamos password por seguridad
+      });
+
+      // También actualizar en AsyncStorage
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
       globalThis.usuarioActual = usuario;
       await AsyncStorage.setItem('usuarioActual', JSON.stringify(usuario));
       
       console.log('Usuario actualizado exitosamente');
 
+<<<<<<< HEAD
+=======
+      // Sincronizar con el backend Render
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
       setTimeout(() => {
         fetch("https://pucecar-back.onrender.com/actualizar-usuario", {
           method: "POST",
@@ -1789,6 +2113,7 @@ export const Almacenamiento = {
     }
   },
 
+<<<<<<< HEAD
   // -------------------
   // Funciones para completar rutas
   // -------------------
@@ -1850,4 +2175,24 @@ export const Almacenamiento = {
   calcularEstadoViaje: (horaSalida: string): { estado: string, tiempoRestante?: number } => {
     return calcularEstadoViaje(horaSalida);
   },
+=======
+  actualizarAsientosRuta: async (rutaId: string, nuevosAsientos: number): Promise<void> => {
+    try {
+      console.log(`Actualizando asientos para ruta ${rutaId}: ${nuevosAsientos}`);
+      
+      const rutaRef = ref(db, `rutas/${rutaId}`);
+      
+      // Actualizar solo el campo de asientos disponibles
+      await update(rutaRef, {
+        asientosDisponibles: nuevosAsientos,
+        ultimaActualizacion: new Date().toISOString()
+      });
+      
+      console.log(`Asientos actualizados para ruta ${rutaId}: ${nuevosAsientos}`);
+    } catch (error) {
+      console.error('Error actualizando asientos:', error);
+      throw new Error('No se pudieron actualizar los asientos');
+    }
+  },
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
 };

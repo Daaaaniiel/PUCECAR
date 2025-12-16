@@ -1,10 +1,14 @@
+<<<<<<< HEAD
 // crear-ruta.tsx - VERSIÓN COMPLETA CORREGIDA
 
+=======
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
 import { Stack } from "expo-router";
 import DateTimePicker from '@react-native-community/datetimepicker';
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 import { useLocalSearchParams } from 'expo-router';
+<<<<<<< HEAD
 import { 
   ArrowLeft, 
   Calendar, 
@@ -20,6 +24,10 @@ import {
   X 
 } from 'lucide-react-native';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
+=======
+import { ArrowLeft, Calendar, Car, Clock, Locate, MapPin, Navigation, Repeat2, Save, Search, X } from 'lucide-react-native';
+import React, { useEffect, useRef, useState } from 'react';
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
 import {
   ActivityIndicator,
   Alert,
@@ -28,7 +36,10 @@ import {
   Easing,
   Keyboard,
   Modal,
+<<<<<<< HEAD
   PanResponder,
+=======
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
   Platform,
   ScrollView,
   StatusBar,
@@ -39,6 +50,7 @@ import {
   View
 } from 'react-native';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
+<<<<<<< HEAD
 import { CacheService } from '../utils/cache';
 import { Almacenamiento } from '@/utils/almacenamiento';
 
@@ -76,6 +88,43 @@ interface Ruta {
     destino: { lat: number; lng: number };
   };
 }
+=======
+import { Almacenamiento } from '@/utils/almacenamiento'; // Importar el almacenamiento
+import { useSearchParams } from 'expo-router/build/hooks';
+export const screenOptions = {
+  headerShown: false, // Esto quita el header automático
+};
+  interface Ruta {
+    id?: string; // el id de Firebase
+    conductor_id: string;
+    conductor: string;
+    origen: string;
+    destino: string;
+    hora_salida: string;
+    horaSalida?: string;
+    precio: string;
+    precio_numero: number;
+    activo: boolean;
+    fecha_creacion?: string;
+    placa: string;
+    ruta?: any; // puedes afinar el tipo si quieres
+    distancia?: number;
+    duracion?: number;
+    distanciaTexto?: string;
+    duracionTexto?: string;
+    notas?: string;
+    estado?: string;
+    asientosDisponibles?: number;
+    modeloCarro?: string;
+    colorCarro?: string;
+    telefono?: string;
+    rating?: number;
+    coordenadas?: {
+      origen: { lat: number; lng: number };
+      destino: { lat: number; lng: number };
+    };
+  }
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
 
 const { width: screenWidth, height: screenHeight } = Dimensions.get('window');
 
@@ -355,6 +404,10 @@ class NavigationService {
     return R * c;
   }
 
+<<<<<<< HEAD
+=======
+  // Nuevo método para obtener dirección a partir de coordenadas
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
   async obtenerDireccionDesdeCoordenadas(lat: number, lon: number): Promise<string> {
     try {
       const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}&zoom=18&addressdetails=1&accept-language=es`;
@@ -374,6 +427,10 @@ class NavigationService {
       
       if (data.address) {
         const address = data.address;
+<<<<<<< HEAD
+=======
+        // Construir dirección legible
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
         const partesDireccion = [
           address.road,
           address.neighbourhood,
@@ -480,6 +537,7 @@ export default function PantallaCrearRuta() {
   // Estados principales
   const [origen, setOrigen] = useState<any>(null);
   const [destino, setDestino] = useState<any>(null);
+  
   const [fechaHoraSalida, setFechaHoraSalida] = useState(new Date());
   const [mostrarTimePicker, setMostrarTimePicker] = useState(false);
   const [asientos, setAsientos] = useState('4');
@@ -504,6 +562,7 @@ export default function PantallaCrearRuta() {
   const [resultadosBusqueda, setResultadosBusqueda] = useState<any[]>([]);
   const [buscandoLugares, setBuscandoLugares] = useState(false);
   const [mostrarErrorRuta, setMostrarErrorRuta] = useState(false);
+<<<<<<< HEAD
   const [puntoSeleccionado, setPuntoSeleccionado] = useState<any>(null);
   const [modoSeleccion, setModoSeleccion] = useState<'origen' | 'destino' | null>(null);
   const [cargandoDireccion, setCargandoDireccion] = useState(false);
@@ -522,6 +581,23 @@ export default function PantallaCrearRuta() {
   const [guardandoRuta, setGuardandoRuta] = useState(false);
   const [bloqueadoPorGuardado, setBloqueadoPorGuardado] = useState(false);
   const [modoCreacion, setModoCreacion] = useState(!rutaId);
+=======
+  const [mensajeErrorRuta, setMensajeErrorRuta] = useState("");
+  const [ruta, setRuta] = useState<Ruta | null>(null);
+  const [guardandoRuta, setGuardandoRuta] = useState(false); // Nuevo estado para guardar ruta
+  const params = useLocalSearchParams();
+  const rutaId = params.id as string;
+
+  // Nuevos estados para selección de puntos en el mapa
+  const [modoSeleccion, setModoSeleccion] = useState<'origen' | 'destino' | null>(null);
+  const [puntoTemporal, setPuntoTemporal] = useState<any>(null);
+  const [cargandoDireccion, setCargandoDireccion] = useState(false);
+
+  // Estados para animaciones del panel
+  const [contenidoDesplazado] = useState(new Animated.Value(0));
+  const [tecladoVisible, setTecladoVisible] = useState(false);
+  const [alturaContenidoAnim] = useState(new Animated.Value(1));
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
 
   // Referencias para evitar dependencias en useEffect
   const activeInputYRef = useRef(0);
@@ -611,6 +687,7 @@ export default function PantallaCrearRuta() {
 
   // Efecto principal para inicialización
   useEffect(() => {
+<<<<<<< HEAD
     obtenerUbicacionActual();
     animarPanelEntrada();
     cargarDatosIniciales();
@@ -826,6 +903,47 @@ export default function PantallaCrearRuta() {
   };
 
   // Obtener ubicación actual
+=======
+      obtenerUbicacionActual();
+      animarPanelEntrada();
+      
+      const keyboardDidShow = Keyboard.addListener('keyboardDidShow', (e) => {
+        setTecladoVisible(true);
+        const keyboardHeight = e.endCoordinates.height;
+        
+        let desplazamiento = 0;
+        if (Platform.OS === 'ios') {
+          desplazamiento = -Math.min(keyboardHeight * 0.4, 180);
+        } else {
+          desplazamiento = -Math.min(keyboardHeight * 0.3, 150);
+        }
+        
+        Animated.timing(contenidoDesplazado, {
+          toValue: desplazamiento,
+          duration: 250,
+          useNativeDriver: true,
+          easing: Easing.out(Easing.cubic),
+        }).start();
+      });
+
+      const keyboardDidHide = Keyboard.addListener('keyboardDidHide', () => {
+        setTecladoVisible(false);
+        Animated.timing(contenidoDesplazado, {
+          toValue: 0,
+          duration: 250,
+          useNativeDriver: true,
+          easing: Easing.out(Easing.cubic),
+        }).start();
+      });
+
+      return () => {
+        keyboardDidShow.remove();
+        keyboardDidHide.remove();
+      };
+  }, []);
+
+
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
   const obtenerUbicacionActual = async () => {
     try {
       setCargandoUbicacion(true);
@@ -860,17 +978,28 @@ export default function PantallaCrearRuta() {
     }
   };
 
+<<<<<<< HEAD
   // Manejar toque en el mapa
   const manejarToqueMapa = useCallback((event: any) => {
     if (!modoSeleccion || campoEstaBloqueado()) return;
 
     const { coordinate } = event.nativeEvent;
     
+=======
+  // Nueva función para manejar el toque en el mapa
+  const manejarToqueMapa = async (event: any) => {
+    if (!modoSeleccion) return;
+
+    const { coordinate } = event.nativeEvent;
+    
+    // Crear punto temporal
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
     const punto = {
       id: `punto-${Date.now()}`,
       nombre: 'Ubicación seleccionada',
       direccion: 'Obteniendo dirección...',
       coordenadas: coordinate
+<<<<<<< HEAD
     };
 
     setPuntoSeleccionado(punto);
@@ -1008,6 +1137,105 @@ export default function PantallaCrearRuta() {
 
     obtenerDireccion();
   }, [modoSeleccion, puntoSeleccionado, campoEstaBloqueado, panelExpandido]);
+=======
+    };
+
+    setPuntoTemporal(punto);
+    setCargandoDireccion(true);
+
+    try {
+      // Obtener dirección desde las coordenadas
+      const direccion = await NavService.obtenerDireccionDesdeCoordenadas(
+        coordinate.latitude, 
+        coordinate.longitude
+      );
+
+      const puntoConDireccion = {
+        ...punto,
+        direccion: direccion,
+        nombre: direccion.split(',')[0] || 'Ubicación seleccionada'
+      };
+
+      // Asignar el punto según el modo de selección
+      if (modoSeleccion === 'origen') {
+        setOrigen(puntoConDireccion);
+      } else {
+        setDestino(puntoConDireccion);
+      }
+
+      // Centrar el mapa en el punto seleccionado
+      if (mapRef.current) {
+        mapRef.current.animateToRegion({
+          ...coordinate,
+          latitudeDelta: 0.01,
+          longitudeDelta: 0.01,
+        }, 500);
+      }
+
+    } catch (error) {
+      console.error('Error obteniendo dirección:', error);
+      const puntoSinDireccion = {
+        ...punto,
+        direccion: 'Ubicación en el mapa'
+      };
+
+      if (modoSeleccion === 'origen') {
+        setOrigen(puntoSinDireccion);
+      } else {
+        setDestino(puntoSinDireccion);
+      }
+    } finally {
+      setCargandoDireccion(false);
+      setModoSeleccion(null);
+      setPuntoTemporal(null);
+    }
+  };
+
+  // Función para activar la selección de punto en el mapa
+  const activarSeleccionMapa = (tipo: 'origen' | 'destino') => {
+    setModoSeleccion(tipo);
+    Alert.alert(
+      `Seleccionar ${tipo === 'origen' ? 'Origen' : 'Destino'}`,
+      `Toca en cualquier parte del mapa para establecer el ${tipo === 'origen' ? 'origen' : 'destino'}`,
+      [{ text: 'Entendido' }]
+    );
+  };
+
+  const usarUbicacionActual = async () => {
+    if (!ubicacionActual) return;
+
+    setCargandoDireccion(true);
+
+    try {
+      const direccion = await NavService.obtenerDireccionDesdeCoordenadas(
+        ubicacionActual.latitude,
+        ubicacionActual.longitude
+      );
+
+      const lugarUbicacionActual = {
+        id: 'ubicacion-actual',
+        nombre: direccion.split(',')[0] || 'Mi ubicación',
+        direccion: direccion,
+        coordenadas: {
+          latitude: ubicacionActual.latitude,
+          longitude: ubicacionActual.longitude
+        }
+      };
+
+      if (tipoBuscador === 'origen') {
+        setOrigen(lugarUbicacionActual);
+      } else {
+        setDestino(lugarUbicacionActual);
+      }
+      setMostrarBuscador(false);
+
+    } catch (error) {
+      console.error('Error obteniendo dirección de ubicación actual:', error);
+    } finally {
+      setCargandoDireccion(false);
+    }
+  };
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
 
   // Animación del panel
   const animarPanelEntrada = () => {
@@ -1019,7 +1247,34 @@ export default function PantallaCrearRuta() {
     }).start();
   };
 
+<<<<<<< HEAD
   // Búsqueda de lugares con debounce
+=======
+  const togglePanel = () => {
+    Keyboard.dismiss();
+    
+    if (panelExpandido) {
+      // Contraer panel - mostrar solo header
+      Animated.timing(alturaContenidoAnim, {
+        toValue: 0,
+        duration: 400,
+        useNativeDriver: false,
+        easing: Easing.out(Easing.cubic),
+      }).start();
+    } else {
+      // Expandir panel - mostrar todo el contenido
+      Animated.timing(alturaContenidoAnim, {
+        toValue: 1,
+        duration: 400,
+        useNativeDriver: false,
+        easing: Easing.out(Easing.cubic),
+      }).start();
+    }
+    
+    setPanelExpandido(!panelExpandido);
+  };
+
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
   useEffect(() => {
     if (timeoutBusqueda) {
       clearTimeout(timeoutBusqueda);
@@ -1215,6 +1470,7 @@ export default function PantallaCrearRuta() {
     return errores;
   };
 
+<<<<<<< HEAD
   // GUARDAR RUTA - Función principal
   const guardarRuta = async () => {
     console.log('💾 Iniciando guardado...', {
@@ -1260,14 +1516,50 @@ export default function PantallaCrearRuta() {
         coordenadas: { 
           origen: origen!.coordenadas, 
           destino: destino!.coordenadas 
+=======
+  //Guarda en Firebase más rápido
+  const crearRuta = async () => {
+    const errores = validarFormulario();
+    if (errores.length > 0) {
+      Alert.alert('Error en el formulario', errores.join('\n'), [{ text: 'Entendido' }]);
+      return;
+    }
+
+    setGuardandoRuta(true);
+
+    try {
+      const conductor = await Almacenamiento.obtenerConductor();
+      if (!conductor) {
+        Alert.alert('Error', 'Debes ser un conductor registrado para crear rutas.', [{ text: 'Entendido' }]);
+        return;
+      }
+
+      // 🔹 PREPARAR DATOS EN EL FORMATO EXACTO
+      const rutaData = {
+        // Campos básicos de la ruta
+        origen: origen.nombre,
+        destino: destino.nombre,
+        hora_salida: fechaHoraSalida.toISOString(),
+        precio_numero: parseFloat(precio),
+        
+        // Campos que se mapearán correctamente en guardarRuta
+        coordenadas: { 
+          origen: origen.coordenadas, 
+          destino: destino.coordenadas 
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
         },
         asientosDisponibles: parseInt(asientos),
         notas: notas || '',
         
+<<<<<<< HEAD
+=======
+        // Campos de ruta calculada
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
         ruta: rutaCoordenadas,
         distancia: distancia,
         duracion: duracion,
         distanciaTexto: formatarDistancia(distancia),
+<<<<<<< HEAD
         duracionTexto: formatarDuracion(duracion),
         activo: true,
         estado: 'activa',
@@ -1340,10 +1632,48 @@ export default function PantallaCrearRuta() {
         Alert.alert('Error', 'No se pudo guardar la ruta. Revisa tu conexión e intenta de nuevo.');
       }
       
+=======
+        duracionTexto: formatarDuracion(duracion)
+      };
+
+      // Si hay rutaId, es edición. Si no, es creación nueva
+      if (rutaId) {
+        await Almacenamiento.actualizarRuta(rutaId, rutaData);
+        Alert.alert(
+          '¡Ruta Actualizada! ',
+          'La ruta se ha actualizado correctamente.',
+          [{ text: 'Continuar', onPress: () => router.back() }]
+        );
+      } else {
+        await Almacenamiento.guardarRuta(rutaData);
+        Alert.alert(
+          '¡Ruta Creada! ',
+          'Tu ruta ha sido publicada exitosamente.',
+          [{ text: 'Continuar', onPress: () => router.back() }]
+        );
+      }
+
+    } catch (error: any) {
+      ;
+      
+      if (error.message.includes("Ya existe una ruta activa")) {
+        setMostrarErrorRuta(true);
+      } else if (error.message.includes("No tienes permiso")) {
+        Alert.alert('Error de permiso', 'No puedes editar una ruta que no hayas creado.');
+      } else if (error.message.includes("No se encontró la ruta a editar")) {
+        Alert.alert('Error', 'La ruta que intentas editar no existe.');
+      } else {
+        Alert.alert('Error', 'No se pudo guardar la ruta. Verifica tu conexión e intenta de nuevo.');
+      }
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
     } finally {
       setGuardandoRuta(false);
     }
   };
+<<<<<<< HEAD
+=======
+
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
 
   // Intercambiar origen y destino
   const intercambiarOrigenDestino = () => {
@@ -1357,6 +1687,7 @@ export default function PantallaCrearRuta() {
     setDestino(temp);
   };
 
+<<<<<<< HEAD
   // Manejar focus en input
   const manejarFocusInput = (event: any) => {
     if (campoEstaBloqueado()) {
@@ -1380,8 +1711,35 @@ export default function PantallaCrearRuta() {
         });
       }, 100);
     }
+=======
+  const manejarFocusInput = () => {
+    // Expandir panel si está contraído
+    if (!panelExpandido) {
+      setPanelExpandido(true);
+      Animated.timing(alturaContenidoAnim, {
+        toValue: 1,
+        duration: 300,
+        useNativeDriver: false,
+        easing: Easing.out(Easing.cubic),
+      }).start();
+    }
+    
+    // Ajustar el mapa para que los campos sean visibles
+    setTimeout(() => {
+      if (mapRef.current && rutaCoordenadas.length > 0) {
+        mapRef.current.fitToCoordinates(rutaCoordenadas, {
+          edgePadding: { 
+            top: 100, 
+            right: 50, 
+            bottom: 450, // Padding aumentado para el teclado
+            left: 50 
+          },
+          animated: true,
+        });
+      }
+    }, 200);
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
   };
-
   return (
     <View style={styles.contenedor}>
       <StatusBar backgroundColor="#0A1429" barStyle="light-content" />
@@ -1417,11 +1775,15 @@ export default function PantallaCrearRuta() {
           </View>
           
           <Text style={styles.subtituloEncabezado}>
+<<<<<<< HEAD
             {modoCreacion 
               ? 'Completa los datos de tu nueva ruta'
               : `Editando: ${origen?.nombre || 'Cargando...'} → ${destino?.nombre || 'Cargando...'}`
             }
             {guardandoRuta && ' • Guardando...'}
+=======
+            {origen && destino ? `${origen.nombre} → ${destino.nombre}` : 'Configura tu ruta'}
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
           </Text>
         </View>
         
@@ -1443,6 +1805,7 @@ export default function PantallaCrearRuta() {
           showsUserLocation={true}
           showsMyLocationButton={false}
           showsCompass={true}
+<<<<<<< HEAD
           zoomEnabled={!campoEstaBloqueado()}
           scrollEnabled={!campoEstaBloqueado()}
           rotateEnabled={!campoEstaBloqueado()}
@@ -1452,6 +1815,12 @@ export default function PantallaCrearRuta() {
             longitude: region.longitude 
           })}
           pointerEvents="auto"
+=======
+          zoomEnabled={true}
+          scrollEnabled={true}
+          rotateEnabled={true}
+          onPress={manejarToqueMapa}
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
         >
           {origen && (
             <Marker 
@@ -1475,6 +1844,24 @@ export default function PantallaCrearRuta() {
               <View style={styles.marcadorDestino}>
                 <View style={styles.puntoDestino} />
                 <Text style={styles.marcadorTexto}>B</Text>
+              </View>
+            </Marker>
+          )}
+
+          {/* Punto temporal durante selección */}
+          {puntoTemporal && (
+            <Marker 
+              coordinate={puntoTemporal.coordenadas} 
+              title="Nueva ubicación"
+            >
+              <View style={[
+                styles.marcadorTemporal,
+                modoSeleccion === 'origen' ? styles.marcadorTemporalOrigen : styles.marcadorTemporalDestino
+              ]}>
+                <View style={styles.puntoTemporal} />
+                <Text style={styles.marcadorTextoTemporal}>
+                  {modoSeleccion === 'origen' ? 'A' : 'B'}
+                </Text>
               </View>
             </Marker>
           )}
@@ -1517,6 +1904,7 @@ export default function PantallaCrearRuta() {
           )}
         </TouchableOpacity>
 
+<<<<<<< HEAD
         {/* PIN DE SELECCIÓN (modo selección) */}
         {modoSeleccion && (
           <>
@@ -1601,6 +1989,32 @@ export default function PantallaCrearRuta() {
         />
 
         {/* PANEL PRINCIPAL DE CONTROLES */}
+=======
+        {/* Indicador de modo selección */}
+        {modoSeleccion && (
+          <View style={styles.indicadorSeleccion}>
+            <View style={[
+              styles.indicadorPunto,
+              modoSeleccion === 'origen' ? styles.indicadorOrigen : styles.indicadorDestino
+            ]}>
+              <Text style={styles.indicadorTexto}>
+                {modoSeleccion === 'origen' ? 'A' : 'B'}
+              </Text>
+            </View>
+            <Text style={styles.indicadorInstrucciones}>
+              Toca en el mapa para establecer el {modoSeleccion === 'origen' ? 'origen' : 'destino'}
+            </Text>
+            <TouchableOpacity 
+              style={styles.botonCancelarSeleccion}
+              onPress={() => setModoSeleccion(null)}
+            >
+              <X size={20} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {/* Panel de Control Mejorado */}
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
         <Animated.View 
           style={[
             styles.panelControl,
@@ -1616,6 +2030,7 @@ export default function PantallaCrearRuta() {
             }
           ]}
         >
+<<<<<<< HEAD
           {/* HEADER DEL PANEL */}
           <View 
             style={[
@@ -1678,6 +2093,59 @@ export default function PantallaCrearRuta() {
           </View>
 
           {/* CONTENIDO ANIMADO */}
+=======
+          {/* Header del Panel Mejorado */}
+            <TouchableOpacity 
+              style={[
+                styles.panelHeader,
+                panelExpandido ? styles.panelHeaderExpandido : styles.panelHeaderContraido
+              ]} 
+              onPress={togglePanel}
+              activeOpacity={0.8}
+            >
+              <View style={styles.handleContainer}>
+                <View style={styles.handle} />
+              </View>
+              
+              {/* ELIMINAMOS EL CONTENIDO DEL TÍTULO */}
+              <View style={styles.panelHeaderContent}>
+                {/* SOLO MOSTRAMOS EL RESUMEN CUANDO ESTÉ CONTRAÍDO */}
+                {!panelExpandido && origen && destino && (
+                  <View style={styles.resumenRuta}>
+                    <View style={styles.resumenItem}>
+                      <Clock size={14} color="#00B0FF" />
+                      <Text style={styles.resumenTexto}>
+                        {formatarDuracion(duracion)}
+                      </Text>
+                    </View>
+                    <View style={styles.resumenItem}>
+                      <Navigation size={14} color="#00B0FF" />
+                      <Text style={styles.resumenTexto}>
+                        {formatarDistancia(distancia)}
+                      </Text>
+                    </View>
+                    <View style={styles.resumenItem}>
+                      <Car size={14} color="#00B0FF" />
+                      <Text style={styles.resumenTexto}>
+                        {asientos} asientos
+                      </Text>
+                    </View>
+                  </View>
+                )}
+              </View>
+              
+              <View style={[
+                styles.iconoExpandir,
+                panelExpandido && styles.iconoContraer
+              ]}>
+                <Text style={styles.iconoExpandirTexto}>
+                  {panelExpandido ? '▲' : '▼'}
+                </Text>
+              </View>
+            </TouchableOpacity>
+
+          {/* Contenido del Panel - Animado con escala */}
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
           <Animated.View 
             style={[
               styles.contenidoAnimado,
@@ -1691,26 +2159,42 @@ export default function PantallaCrearRuta() {
                 opacity: alturaContenidoAnim,
                 height: alturaContenidoAnim.interpolate({
                   inputRange: [0, 1],
+<<<<<<< HEAD
                   outputRange: [0, 500]
+=======
+                  outputRange: [0, 350]
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
                 })
               }
             ]}
           >
             <ScrollView 
+<<<<<<< HEAD
               ref={scrollViewRef}
               style={styles.panelContent}
               showsVerticalScrollIndicator={false}
               contentContainerStyle={{ 
                 paddingBottom: tecladoVisible ? 100 : 20,
+=======
+              style={styles.panelContent}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{ 
+                paddingBottom: tecladoVisible ? 40 : 20,
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
               }}
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="interactive"
             >
+<<<<<<< HEAD
               {/* SECCIÓN: ORIGEN Y DESTINO */}
+=======
+              {/* Selector de Puntos */}
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
               <View style={styles.seccion}>
                 <Text style={styles.seccionTitulo}>¿A dónde quieres ir?</Text>
                 
                 <View style={styles.botonPuntoContainer}>
+<<<<<<< HEAD
                   {/* BOTÓN ORIGEN */}
                   <TouchableOpacity 
                     style={[
@@ -1843,11 +2327,77 @@ export default function PantallaCrearRuta() {
                     ]}>
                       {campoEstaBloqueado() ? 'Espera...' : 'Marcar'}
                     </Text>
+=======
+                  <TouchableOpacity 
+                    style={styles.botonPunto}
+                    onPress={() => abrirBuscador('origen')}
+                  >
+                    <View style={[styles.circuloPunto, styles.circuloOrigen]} />
+                    <View style={styles.textoPuntoContainer}>
+                      <Text style={styles.etiquetaPunto}>Origen</Text>
+                      <Text style={styles.valorPunto} numberOfLines={1}>
+                        {origen ? origen.nombre : '¿Desde dónde partes?'}
+                      </Text>
+                      {origen && (
+                        <Text style={styles.direccionPunto}>{origen.direccion}</Text>
+                      )}
+                    </View>
+                    <MapPin size={20} color="#00B0FF" />
+                  </TouchableOpacity>
+                  
+                  {/* Botón para seleccionar en mapa */}
+                  <TouchableOpacity 
+                    style={styles.botonMapa}
+                    onPress={() => activarSeleccionMapa('origen')}
+                  >
+                    <Text style={styles.botonMapaTexto}>Marcar</Text>
+                  </TouchableOpacity>
+                </View>
+
+                {/* Botón para intercambiar */}
+                {origen && destino && (
+                  <TouchableOpacity 
+                    style={styles.botonIntercambiar}
+                    onPress={intercambiarOrigenDestino}
+                  >
+                    <Repeat2 size={16} color="#FFFFFF" />
+                  </TouchableOpacity>
+                )}
+
+                <View style={styles.botonPuntoContainer}>
+                  <TouchableOpacity 
+                    style={styles.botonPunto}
+                    onPress={() => abrirBuscador('destino')}
+                  >
+                    <View style={[styles.circuloPunto, styles.circuloDestino]} />
+                    <View style={styles.textoPuntoContainer}>
+                      <Text style={styles.etiquetaPunto}>Destino</Text>
+                      <Text style={styles.valorPunto} numberOfLines={1}>
+                        {destino ? destino.nombre : '¿Hacia dónde vas?'}
+                      </Text>
+                      {destino && (
+                        <Text style={styles.direccionPunto}>{destino.direccion}</Text>
+                      )}
+                    </View>
+                    <MapPin size={20} color="#FF5252" />
+                  </TouchableOpacity>
+                  
+                  {/* Botón para seleccionar en mapa */}
+                  <TouchableOpacity 
+                    style={styles.botonMapa}
+                    onPress={() => activarSeleccionMapa('destino')}
+                  >
+                    <Text style={styles.botonMapaTexto}>Marcar</Text>
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
                   </TouchableOpacity>
                 </View>
               </View>
 
+<<<<<<< HEAD
               {/* SECCIÓN: INFORMACIÓN DE LA RUTA */}
+=======
+              {/* Información de Ruta */}
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
               {origen && destino && (
                 <View style={styles.seccion}>
                   <Text style={styles.seccionTitulo}>Información de la Ruta</Text>
@@ -1889,11 +2439,16 @@ export default function PantallaCrearRuta() {
                 </View>
               )}
 
+<<<<<<< HEAD
               {/* SECCIÓN: DETALLES DEL VIAJE */}
+=======
+              {/* Formulario de Detalles */}
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
               <View style={styles.seccion}>
                 <Text style={styles.seccionTitulo}>Detalles del Viaje</Text>
                 
                 <View style={styles.gridInputs}>
+<<<<<<< HEAD
                   {/* HORA */}
                   <View style={styles.contenedorInput}>
                     <Text style={styles.etiquetaInput}>Hora</Text>
@@ -1936,12 +2491,36 @@ export default function PantallaCrearRuta() {
                         styles.input,
                         campoEstaBloqueado() && styles.inputBloqueadoTemporal
                       ]}
+=======
+                  <View style={styles.contenedorInput}>
+                    <Text style={styles.etiquetaInput}>Hora</Text>
+                    <TouchableOpacity 
+                      style={styles.input}
+                      onPress={() => {
+                        setMostrarTimePicker(true);
+                        Keyboard.dismiss();
+                        manejarFocusInput();
+                      }}
+                    >
+                      <Text style={styles.inputText}>
+                        {formatarHora(fechaHoraSalida)}
+                      </Text>
+                      <Calendar size={20} color="#00B0FF" />
+                    </TouchableOpacity>
+                  </View>
+
+                  <View style={styles.contenedorInput}>
+                    <Text style={styles.etiquetaInput}>Asientos</Text>
+                    <TextInput
+                      style={styles.input}
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
                       placeholder="4"
                       placeholderTextColor="#6B7280"
                       value={asientos}
                       onChangeText={setAsientos}
                       keyboardType="numeric"
                       maxLength={1}
+<<<<<<< HEAD
                       onFocus={() => {
                         if (!campoEstaBloqueado()) {
                           manejarFocusInput({ target: { measureInWindow: () => {} } });
@@ -1962,11 +2541,22 @@ export default function PantallaCrearRuta() {
                         styles.input,
                         campoEstaBloqueado() && styles.inputBloqueadoTemporal
                       ]}
+=======
+                      onFocus={manejarFocusInput}
+                    />
+                  </View>
+
+                  <View style={styles.contenedorInput}>
+                    <Text style={styles.etiquetaInput}>Precio c/u ($)</Text>
+                    <TextInput
+                      style={styles.input}
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
                       placeholder="2.50"
                       placeholderTextColor="#6B7280"
                       value={precio}
                       onChangeText={setPrecio}
                       keyboardType="decimal-pad"
+<<<<<<< HEAD
                       onFocus={() => {
                         if (!campoEstaBloqueado()) {
                           manejarFocusInput({ target: { measureInWindow: () => {} } });
@@ -1976,10 +2566,14 @@ export default function PantallaCrearRuta() {
                       }}
                       editable={!campoEstaBloqueado()}
                       selectTextOnFocus={!campoEstaBloqueado()}
+=======
+                      onFocus={manejarFocusInput}
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
                     />
                   </View>
                 </View>
 
+<<<<<<< HEAD
                 {/* NOTAS */}
                 <View style={styles.contenedorInput}>
                   <Text style={styles.etiquetaInput}>Notas adicionales (opcional)</Text>
@@ -1989,6 +2583,13 @@ export default function PantallaCrearRuta() {
                       styles.inputArea,
                       campoEstaBloqueado() && styles.inputBloqueadoTemporal
                     ]}
+=======
+                {/* Campo de notas adicional */}
+                <View style={styles.contenedorInput}>
+                  <Text style={styles.etiquetaInput}>Notas adicionales (opcional)</Text>
+                  <TextInput
+                    style={[styles.input, styles.inputArea]}
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
                     placeholder="Ej: Parada en el centro comercial, viaje directo, etc."
                     placeholderTextColor="#6B7280"
                     value={notas}
@@ -1996,6 +2597,7 @@ export default function PantallaCrearRuta() {
                     multiline={true}
                     numberOfLines={3}
                     textAlignVertical="top"
+<<<<<<< HEAD
                     onFocus={() => {
                       if (!campoEstaBloqueado()) {
                         manejarFocusInput({ target: { measureInWindow: () => {} } });
@@ -2005,10 +2607,14 @@ export default function PantallaCrearRuta() {
                     }}
                     editable={!campoEstaBloqueado()}
                     selectTextOnFocus={!campoEstaBloqueado()}
+=======
+                    onFocus={manejarFocusInput}
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
                   />
                 </View>
               </View>
 
+<<<<<<< HEAD
               {/* INDICADOR DE BLOQUEO ACTIVO */}
               {bloqueadoPorGuardado && (
                 <View style={styles.indicadorBloqueo}>
@@ -2049,6 +2655,25 @@ export default function PantallaCrearRuta() {
                     <Clock size={12} color="#FFFFFF" />
                   </View>
                 )}
+=======
+              {/* Botón Crear */}
+              <TouchableOpacity 
+                style={[
+                  styles.botonCrear,
+                  (!origen || !destino || cargandoRuta || guardandoRuta) && styles.botonCrearDeshabilitado
+                ]}
+                onPress={crearRuta}
+                disabled={!origen || !destino || cargandoRuta || guardandoRuta}
+              >
+                {(cargandoRuta || guardandoRuta) ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Save size={20} color="#FFFFFF" />
+                )}
+                <Text style={styles.textoBotonCrear}>
+                  {guardandoRuta ? 'Guardando...' : cargandoRuta ? 'Calculando...' : 'Publicar Ruta'}
+                </Text>
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
               </TouchableOpacity>
             </ScrollView>
           </Animated.View>
@@ -2069,6 +2694,7 @@ export default function PantallaCrearRuta() {
         }}
       />
 
+<<<<<<< HEAD
       <ModalUnificado
         visible={mostrarErrorRuta}
         titulo="No puedes crear esta ruta"
@@ -2079,6 +2705,87 @@ export default function PantallaCrearRuta() {
       />
 
       {/* MODAL: BUSCADOR */}
+=======
+      {/* Modal de Error de Ruta Activa Mejorado */}
+      <Modal
+        visible={mostrarErrorRuta}
+        animationType="fade"
+        transparent={true}
+        onRequestClose={() => setMostrarErrorRuta(false)}
+      >
+        <View style={{
+          flex: 1,
+          backgroundColor: 'rgba(0,0,0,0.5)',
+          justifyContent: 'center',
+          alignItems: 'center'
+        }}>
+          <View style={{
+            width: '85%',
+            backgroundColor: '#FFFFFF',
+            borderRadius: 16,
+            padding: 20,
+            shadowColor: '#000',
+            shadowOffset: { width: 0, height: 4 },
+            shadowOpacity: 0.3,
+            shadowRadius: 8,
+            elevation: 8,
+          }}>
+            {/* Encabezado */}
+            <View style={{ alignItems: 'center', marginBottom: 15 }}>
+              <X size={28} color="#EF4444" />
+            </View>
+
+            {/* Título */}
+            <Text style={{
+              fontSize: 20,
+              fontWeight: 'bold',
+              textAlign: 'center',
+              marginBottom: 10,
+              color: '#EF4444'
+            }}>
+              No puedes crear esta ruta
+            </Text>
+
+            {/* Subtítulo */}
+            <Text style={{
+              fontSize: 16,
+              textAlign: 'center',
+              color: '#374151',
+              marginBottom: 15
+            }}>
+              Ya tienes una ruta activa. Solo puedes tener una ruta activa a la vez.
+            </Text>
+
+            {/* Mensaje adicional */}
+            <Text style={{
+              fontSize: 14,
+              textAlign: 'center',
+              color: '#6B7280',
+              marginBottom: 25
+            }}>
+              Por favor, espera a que tu ruta actual finalice o elimínala antes de crear una nueva.
+            </Text>
+
+            {/* Botón Cerrar */}
+            <TouchableOpacity
+              style={{
+                backgroundColor: '#00B0FF',
+                paddingVertical: 14,
+                borderRadius: 12,
+                alignItems: 'center'
+              }}
+              onPress={() => setMostrarErrorRuta(false)}
+            >
+              <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '600' }}>
+                Cerrar
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Modal de Búsqueda */}
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
       <Modal
         visible={mostrarBuscador}
         animationType="slide"
@@ -2161,6 +2868,18 @@ export default function PantallaCrearRuta() {
             ]}>
               Seleccionar en el mapa
             </Text>
+          </TouchableOpacity>
+
+          {/* Botón para seleccionar en mapa desde el modal */}
+          <TouchableOpacity 
+            style={styles.botonMapaModal}
+            onPress={() => {
+              setMostrarBuscador(false);
+              setTimeout(() => activarSeleccionMapa(tipoBuscador), 300);
+            }}
+          >
+            <MapPin size={20} color="#00B0FF" />
+            <Text style={styles.textoMapaModal}>Seleccionar en el mapa</Text>
           </TouchableOpacity>
 
           <ScrollView style={styles.listaResultados}>
@@ -2332,8 +3051,88 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.1)',
   },
+<<<<<<< HEAD
   botonDeshabilitado: {
     opacity: 0.5,
+=======
+  // Nuevos estilos para selección en mapa
+  indicadorSeleccion: {
+    position: 'absolute',
+    top: 20,
+    left: 20,
+    right: 20,
+    backgroundColor: 'rgba(17, 25, 40, 0.95)',
+    borderRadius: 12,
+    padding: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 8,
+  },
+  indicadorPunto: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  indicadorOrigen: {
+    backgroundColor: '#00B0FF',
+  },
+  indicadorDestino: {
+    backgroundColor: '#FF5252',
+  },
+  indicadorTexto: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: 'bold',
+  },
+  indicadorInstrucciones: {
+    flex: 1,
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  botonCancelarSeleccion: {
+    padding: 8,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 8,
+  },
+  marcadorTemporal: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  marcadorTemporalOrigen: {
+    // Usa los mismos estilos que marcadorOrigen
+  },
+  marcadorTemporalDestino: {
+    // Usa los mismos estilos que marcadorDestino
+  },
+  puntoTemporal: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: '#FFD700',
+    borderWidth: 3,
+    borderColor: '#FFFFFF',
+    shadowColor: '#FFD700',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  marcadorTextoTemporal: {
+    position: 'absolute',
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: 'bold',
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
   },
   panelControl: {
     position: 'absolute',
@@ -2351,6 +3150,10 @@ const styles = StyleSheet.create({
     shadowRadius: 20,
     elevation: 20,
     minHeight: 100,
+<<<<<<< HEAD
+=======
+    backdropFilter: 'blur(20px)',
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
     overflow: 'hidden',
   },
   panelHeader: {
@@ -2376,6 +3179,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#6B7280',
     borderRadius: 2,
   },
+<<<<<<< HEAD
   handleText: {
     color: '#747a87ff',
     fontSize: 10,
@@ -2383,6 +3187,8 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     letterSpacing: 0.3,
   },
+=======
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
   panelHeaderContent: {
     flex: 1,
   },
@@ -2423,6 +3229,12 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.1)',
     borderRadius: 12,
   },
+<<<<<<< HEAD
+=======
+  iconoContraer: {
+    transform: [{ rotate: '180deg' }],
+  },
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
   iconoExpandirTexto: {
     color: '#FFFFFF',
     fontSize: 12,

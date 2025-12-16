@@ -224,7 +224,11 @@ export default function PantallaLogin() {
   // Manejo de login
   const manejarLogin = async (datos: any) => {
     try {
+<<<<<<< HEAD
       const email = (datos.email ?? '').trim().toLowerCase();
+=======
+      const email = (datos.email ?? '').trim();
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
       const password = (datos.password ?? '').trim();
 
       if (!email.endsWith('@puce.edu.ec')) {
@@ -237,6 +241,7 @@ export default function PantallaLogin() {
       Keyboard.dismiss();
       animarBrilloBoton();
 
+<<<<<<< HEAD
       // 🔍 PASO 1: Buscar el usuario en Firebase Realtime Database
       console.log("🔍 Buscando usuario en Firebase DB (nodo 'usuarios')...");
       
@@ -289,11 +294,52 @@ export default function PantallaLogin() {
         if (!usuario.emailVerified) {
           await auth.signOut();
           setMensajeError('Por favor, verifica tu correo electrónico antes de iniciar sesión.');
+=======
+      // Intentar login DIRECTO
+      const loginPromise = signInWithEmailAndPassword(auth, email, password);
+      const timeoutPromise = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('Timeout')), 8000)
+      );
+
+      const credencial = await Promise.race([loginPromise, timeoutPromise]) as any;
+      const usuario = credencial.user;
+
+      if (!usuario.emailVerified) {
+        auth.signOut().catch(() => {});
+        setMensajeError('Debes verificar tu correo antes de iniciar sesión.');
+        setMostrarModalError(true);
+        animarModal();
+        return;
+      }
+
+      router.replace('/principal');
+
+      Almacenamiento.guardarUsuarioActual({
+        uid: usuario.uid,
+        email: usuario.email ?? '',
+        nombre: '',
+        apellido: '',
+      }).catch(() => {});
+      } catch (err: any) {
+        console.log("ERROR:", err.code);
+
+        // Caso unificado: correo no existe o contraseña incorrecta
+        if (err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password') {
+          setMensajeError('Credenciales inválidas.');
           setMostrarModalError(true);
           animarModal();
           return;
         }
 
+        if (err.code === 'auth/user-not-found') {
+          setMensajeError('Credenciales inválidas.');
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
+          setMostrarModalError(true);
+          animarModal();
+          return;
+        }
+
+<<<<<<< HEAD
         // 🎉 Login exitoso - Redirigir
         console.log("🚀 Redirigiendo a pantalla principal...");
         
@@ -369,6 +415,13 @@ export default function PantallaLogin() {
       setMostrarModalError(true);
       animarModal();
     }
+=======
+        // Otros errores
+        setMensajeError('Error al iniciar sesión.');
+        setMostrarModalError(true);
+        animarModal();
+      }
+>>>>>>> cfaa910abacb0c3ad74ff7c9d531261b6f9a223e
   };
 
   const irARegistro = () => {
